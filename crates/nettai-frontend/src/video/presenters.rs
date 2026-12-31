@@ -40,13 +40,19 @@ pub(crate) struct Shape {
 }
 
 impl Shape {
+    /// A picture's a host draws over.
+    pub(crate) fn of(picture: &super::Picture) -> Shape {
+        let scale = picture.scale as usize;
+        Shape { drawn: (picture.frame.width * scale, picture.frame.height * scale), shown: (picture.width as usize, picture.height as usize) }
+    }
+
     pub(crate) fn whole(width: usize, height: usize) -> Shape {
         Shape { drawn: (width, height), shown: (width, height) }
     }
 }
 
 /// The middle of `drawn`, as `shape` has it, with `over` (premultiplied) over it, into `picture`.
-fn lay_over(drawn: &[u32], over: &[[u8; 4]], shape: Shape, picture: &mut [u32]) {
+pub(crate) fn lay_over(drawn: &[u32], over: &[[u8; 4]], shape: Shape, picture: &mut [u32]) {
     let ((across, down), (width, height)) = (shape.drawn, shape.shown);
     // (As the window places a picture larger than its room: half a pixel is to the left.)
     let (left, top) = ((across - width).div_ceil(2), (down - height).div_ceil(2));

@@ -6,7 +6,6 @@
 use super::bands::{LEAVE, SWEEP, eased};
 use nettai_frontend::deck::{Item, Kind};
 use std::time::Duration;
-use web_time::Instant;
 
 /// The part of the window's width the newer of two chips has.
 const NEWER: f32 = 0.64;
@@ -20,7 +19,7 @@ const FLASH: Duration = Duration::from_millis(150);
 #[derive(Clone, Copy, Debug)]
 struct Up {
     item: Item,
-    since: Instant,
+    since: Duration,
     /// Its telop is up.
     named: bool,
     /// The part of the width it came to have.
@@ -32,12 +31,12 @@ struct Up {
 pub struct DimmingBand {
     sides: [Option<Up>; 2],
     /// The edge between them: from where, to where, and since when.
-    edge: Option<(f32, f32, Instant)>,
+    edge: Option<(f32, f32, Duration)>,
     /// Since when each side's cut-in is taken, its telop to come.
-    taken: [Option<Instant>; 2],
+    taken: [Option<Duration>; 2],
     /// Whose is the newer.
     newer: u8,
-    gone: Option<Instant>,
+    gone: Option<Duration>,
 }
 
 /// A side's chip as it is drawn.
@@ -65,7 +64,7 @@ pub struct Shown {
 
 impl DimmingBand {
     /// The band to draw of the deck's `items` at `now`.
-    pub fn follow(&mut self, items: &[Item], now: Instant, motion: bool) -> Option<Shown> {
+    pub fn follow(&mut self, items: &[Item], now: Duration, motion: bool) -> Option<Shown> {
         let of = |kind: Kind| items.iter().find(|i| i.kind == kind).copied();
         let telops = [0, 1].map(|k| of(Kind::Dimming(k)));
         let taken = [0, 1].map(|k| of(Kind::CutIn(k)).is_some());
@@ -95,7 +94,7 @@ impl DimmingBand {
     }
 
     /// The battle's telops are these now.
-    fn turn(&mut self, telops: [Option<Item>; 2], taken: [bool; 2], now: Instant, motion: bool) {
+    fn turn(&mut self, telops: [Option<Item>; 2], taken: [bool; 2], now: Duration, motion: bool) {
         let alone = self.sides.iter().all(Option::is_none);
         let mut came = false;
         for (k, telop) in telops.iter().enumerate() {
@@ -153,7 +152,7 @@ mod tests {
     #[test]
     fn a_chip_has_the_band() {
         for (k, whole) in [(0, 1.0), (1, 0.0)] {
-            let start = Instant::now();
+            let start = Duration::from_secs(1);
             let mut band = DimmingBand::default();
             assert_eq!(band.follow(&[], start, true), None);
             let first = band.follow(&[telop(k, 58)], start, true).unwrap();
@@ -177,7 +176,7 @@ mod tests {
     /// waits. Cut in on again, it goes back, the new chip in the place of its user's first.
     #[test]
     fn cut_ins_go_back_and_forth() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let mut band = DimmingBand::default();
         band.follow(&[telop(0, 58)], start, true);
         let mut at = start + SWEEP * 2;

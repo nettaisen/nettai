@@ -5,7 +5,6 @@
 use nettai_battle::perspective::Announcement;
 use nettai_ui::{BandEdge, BandTone};
 use std::time::Duration;
-use web_time::Instant;
 
 /// How long a sweep takes, and one that leaves (the theme's `settle` and `leave`).
 pub(super) const SWEEP: Duration = Duration::from_millis(200);
@@ -14,21 +13,21 @@ pub(super) const LEAVE: Duration = Duration::from_millis(120);
 const END_LEAVE: Duration = Duration::from_millis(260);
 
 /// How far something that began at `since` is, 0 to 1: fast, then settling.
-pub(super) fn eased(since: Instant, over: Duration, now: Instant, motion: bool) -> f32 {
+pub(super) fn eased(since: Duration, over: Duration, now: Duration, motion: bool) -> f32 {
     if !motion {
         return 1.0;
     }
-    let t = (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
+    let t = (now.saturating_sub(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
     1.0 - (1.0 - t).powi(3)
 }
 
 /// How far a banner that began to leave at `gone` is.
-fn left(says: Announcement, gone: Instant, now: Instant, motion: bool) -> f32 {
+fn left(says: Announcement, gone: Duration, now: Duration, motion: bool) -> f32 {
     if !says.ends_battle() || !motion {
         return eased(gone, LEAVE, now, motion);
     }
     // (Slow at both its ends.)
-    let t = (now.saturating_duration_since(gone).as_secs_f32() / END_LEAVE.as_secs_f32()).min(1.0);
+    let t = (now.saturating_sub(gone).as_secs_f32() / END_LEAVE.as_secs_f32()).min(1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
@@ -45,8 +44,8 @@ pub struct Band {
 
 struct Up {
     says: Announcement,
-    since: Instant,
-    gone: Option<Instant>,
+    since: Duration,
+    gone: Option<Duration>,
 }
 
 /// The banners up, the one before under the one that sweeps over it.
@@ -84,7 +83,7 @@ impl Bands {
     }
 
     /// The banners to draw, from the back, and the lit edges on their way, as `says` is announced at `now`.
-    pub fn follow(&mut self, says: Option<Announcement>, now: Instant, motion: bool) -> (Vec<Band>, Vec<BandEdge>) {
+    pub fn follow(&mut self, says: Option<Announcement>, now: Duration, motion: bool) -> (Vec<Band>, Vec<BandEdge>) {
         match (self.0.last_mut().filter(|up| up.gone.is_none()), says) {
             (Some(up), Some(says)) if same(up.says, says) => up.says = says,
             (up, None) => {
@@ -143,6 +142,10 @@ impl Bands {
             bands.push(band);
         }
         bands.retain(|band| band.from < band.to);
+        // (One that is just coming is nowhere yet.)
+        if bands.is_empty() {
+            edges.clear();
+        }
         (bands, edges)
     }
 }
@@ -159,7 +162,7 @@ mod tests {
     /// there, and gone, at once.
     #[test]
     fn a_banner_sweeps_in_and_out() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let mut bands = Bands::default();
         assert_eq!(bands.follow(None, start, true), (vec![], vec![]));
         let turn = Some(Announcement::Turn(3));
@@ -183,7 +186,7 @@ mod tests {
     /// A result leaves slower than a turn's banner, from its winner's side.
     #[test]
     fn a_result_takes_its_time_to_leave() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let mut bands = Bands::default();
         let says = Announcement::Result(ResultWords::EnemyDeleted);
         bands.follow(Some(says), start, true);
@@ -204,7 +207,7 @@ mod tests {
                 Announcement::Judge { taken: [a, b], rolls, ruled } if !won => Some(Announcement::Judge { taken: [b, a], rolls, ruled }),
                 says => Some(says),
             };
-            let start = Instant::now();
+            let start = Duration::from_secs(1);
             let mut bands = Bands::default();
             bands.follow(Some(Announcement::TimeUp), start, true);
             let mut at = start + SWEEP * 2;
@@ -229,7 +232,7 @@ mod tests {
     /// On even damage both halves go off the draw.
     #[test]
     fn both_go_as_a_draw_comes() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let mut bands = Bands::default();
         bands.follow(Some(Announcement::Judge { taken: [340, 340], rolls: false, ruled: true }), start, true);
         let (at, draw) = (start + SWEEP * 2, Some(Announcement::Draw));

@@ -4,6 +4,7 @@
 
 use super::bands::{self, Band, Bands, judged, tone};
 use super::dimming::{DimmingBand, Shown};
+use super::motion::{At, Ease, Motion, SETTLE, Way};
 use crate::builds::Kit;
 use crate::builds::portraits::Whose;
 use crate::games::Names;
@@ -28,7 +29,6 @@ use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
-use web_time::Instant;
 
 /// What the window keeps of a battle's deck.
 #[derive(Default)]
@@ -42,6 +42,11 @@ pub struct DeckState {
     next: Option<Option<u8>>,
     leaving: Option<Leaving>,
     bands: Bands,
+    motion: Motion,
+    /// Something moved as it was shown last.
+    moving: bool,
+    /// How dark the field is.
+    dark: Way,
     /// The banners as the window has them.
     banded: Vec<Band>,
     bands_shown: BandsShown,
@@ -52,7 +57,7 @@ pub struct DeckState {
     /// How high the banners at a battle's end are.
     end_high: f32,
     /// Since when the match's result has been told, whose own screen comes over the last one.
-    told_at: Option<Instant>,
+    told_at: Option<Duration>,
     dimming: DimmingBand,
     /// The band as the window has it, and how high it is.
     dimmed: Option<(Shown, f32)>,
@@ -96,7 +101,8 @@ pub struct Made<'a> {
     /// The match's result has a screen of its own (`MatchResult`), which comes over the last banner.
     pub result_follows: bool,
     pub held: Buttons,
-    pub now: Instant,
+    /// The battle's time: what moves goes by it alone.
+    pub now: Duration,
     /// Things move (the player's Reduce motion is off).
     pub motion: bool,
     /// Where the field starts, from the deck's top.
@@ -280,8 +286,8 @@ const DROP: f32 = 16.0;
 const HOLD: Duration = Duration::from_millis(320);
 
 /// How much of a glide begun at `since` is left at `now`.
-fn left_of(since: Instant, now: Instant) -> f32 {
-    let t = (now.saturating_duration_since(since).as_secs_f32() / GLIDE.as_secs_f32()).min(1.0);
+fn left_of(since: Duration, now: Duration) -> f32 {
+    let t = (now.saturating_sub(since).as_secs_f32() / GLIDE.as_secs_f32()).min(1.0);
     (1.0 - t).powi(3)
 }
 
@@ -313,7 +319,7 @@ struct Seen {
     chip: Option<ChipHandle>,
     at: (f32, f32),
     from: (f32, f32),
-    since: Instant,
+    since: Duration,
     shows_anew: bool,
     /// It snapped into its place, one of a shuffle's.
     snaps: bool,
@@ -326,7 +332,7 @@ struct Seen {
 struct Leaving {
     item: DeckItem,
     by: (f32, f32),
-    since: Instant,
+    since: Duration,
 }
 
 impl Glides {
@@ -341,7 +347,7 @@ impl Glides {
     }
 
     /// Each item's offset and how much of it shows at `now`.
-    fn follow(&mut self, items: &[Item], room: Room, now: Instant, motion: bool) -> Vec<(f32, f32, f32)> {
+    fn follow(&mut self, items: &[Item], room: Room, now: Duration, motion: bool) -> Vec<(f32, f32, f32)> {
         let fighting = items.iter().any(|i| i.kind == Kind::Next);
         // (Another custom screen's chips are other chips; and in another room nothing moved, the room did.)
         let another_room = self.room.replace(room) != Some(room);
@@ -358,8 +364,8 @@ impl Glides {
                 let Some(key) = Glides::of(i) else { return (0.0, 0.0, 1.0) };
                 // (By its middle: the next chip's button is bigger than a card.)
                 let at = i.at.middle();
-                let ease = |since: Instant, over: Duration| {
-                    let t = (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
+                let ease = |since: Duration, over: Duration| {
+                    let t = (now.saturating_sub(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
                     (1.0 - t).powi(3)
                 };
                 let size = (i.at.w, i.at.h);
@@ -396,7 +402,7 @@ impl Glides {
 
     /// How much larger the fight's next chip is drawn than its button is: it grows from its size in the queue on its way.
     /// So does a Program Advance's card, from as wide as its parts were.
-    fn grown(&self, i: &Item, now: Instant) -> (f32, f32) {
+    fn grown(&self, i: &Item, now: Duration) -> (f32, f32) {
         let Some(one) = Glides::of(i).filter(|_| i.kind == Kind::Next || i.parts[0].is_some()).and_then(|key| self.was.get(&key)) else { return (0.0, 0.0) };
         let left = left_of(one.since, now);
         (one.grew.0 * left, one.grew.1 * left)
@@ -430,7 +436,7 @@ impl Glides {
 /// it came, up under its plate.
 #[derive(Default)]
 struct Telops {
-    up: [Option<(Item, Option<Instant>)>; 4],
+    up: [Option<(Item, Option<Duration>)>; 4],
     /// The ticks the chip just used has left of its showing, and how many have come over another still up: each comes
     /// as the first did, the same chip again too.
     left: u8,
@@ -461,7 +467,7 @@ impl Telops {
     }
 
     /// Keeps in `items` a telop on its way out, and says how far out each is.
-    fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> [f32; 4] {
+    fn follow(&mut self, items: &mut Vec<Item>, now: Duration, motion: bool) -> [f32; 4] {
         std::array::from_fn(|k| {
             if let Some(i) = items.iter().find(|i| Telops::of(i.kind) == Some(k)) {
                 self.up[k] = Some((*i, None));
@@ -602,7 +608,7 @@ pub trait Shows {
     fn shown(&self) -> bool;
     fn show(&self, shown: bool);
     fn items(&self, items: ModelRc<DeckItem>);
-    fn paused(&self, paused: bool);
+    fn dark(&self, dark: f32);
     fn stack(&self, stack: ModelRc<StackIcon>);
     fn bands(&self, bands: BandsShown);
     fn dimming(&self, dimming: DimmingShown);
@@ -625,8 +631,8 @@ macro_rules! shows {
             fn items(&self, items: ModelRc<DeckItem>) {
                 self.set_items(items);
             }
-            fn paused(&self, paused: bool) {
-                self.set_paused(paused);
+            fn dark(&self, dark: f32) {
+                self.set_dark(dark);
             }
             fn stack(&self, stack: ModelRc<StackIcon>) {
                 self.set_stack(stack);
@@ -663,10 +669,13 @@ impl DeckState {
         }
     }
 
-    /// The battle is somewhere else (a replay was sought through): what was on its way is there.
-    pub fn jump(&mut self) {
+    /// The battle is somewhere else (a replay was sought through): nothing of what it was is kept but what it is drawn with.
+    pub fn forget(&mut self, view: &dyn Shows) {
+        view.stack(ModelRc::default());
+        view.bands(BandsShown::default());
+        view.dimming(DimmingShown::default());
         let was = std::mem::take(self);
-        *self = DeckState { shown: was.shown, buttons: was.buttons, faces: was.faces, soul_time: was.soul_time, banded: was.banded, bands_shown: was.bands_shown, dimmed: was.dimmed, stack: was.stack, ..DeckState::default() };
+        *self = DeckState { shown: was.shown, buttons: was.buttons, faces: was.faces, soul_time: was.soul_time, ..DeckState::default() };
     }
 
     /// Tell the window the deck as the battle stands, and the fingers where its keys are.
@@ -680,6 +689,7 @@ impl DeckState {
         let mut items = player.deck_items();
         if let Some(window) = view.window() {
             self.around(window, room, &items, &made);
+            window.set_clock(made.now.as_millis() as i64);
         }
         self.beast = {
             let side = player.battle().setup.local_side;
@@ -689,7 +699,8 @@ impl DeckState {
             b.content.form(worn).traits.contains(FormTraits::SHOWS_TARGET_MARKER) || items.iter().any(picked)
         };
         let paused = items.iter().any(|i| i.kind == Kind::Clock && i.on);
-        view.paused(paused);
+        let mut at = At { now: made.now, motion: made.motion, moving: false };
+        view.dark(self.dark.go(if paused { 1.0 } else { 0.0 }, SETTLE, Ease::Linear, &mut at));
         // (The first picked is in front: drawn last. As the fight starts they stay as they are and go with the dark,
         // the picture's own under them.)
         let stack = if paused { player.picked_icons() } else { self.stack.clone() };
@@ -752,10 +763,10 @@ impl DeckState {
         }
         self.next = slot;
         let leaves = self.leaving.is_some();
-        self.leaving.take_if(|l| next.is_none() || made.now.saturating_duration_since(l.since) >= GLIDE);
+        self.leaving.take_if(|l| next.is_none() || made.now.saturating_sub(l.since) >= GLIDE);
         let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
-        if self.made_of.as_ref() == Some(&of) && !emotion && !replated && !flickered && !party && !leaves {
+        if self.made_of.as_ref() == Some(&of) && !emotion && !replated && !flickered && !party && !leaves && !self.moving {
             return;
         }
         let b = player.battle();
@@ -798,9 +809,12 @@ impl DeckState {
         }
         if let Some(Leaving { item, by, since }) = &self.leaving {
             let gone = 1.0 - left_of(*since, made.now);
-            let shows = 1.0 - made.now.saturating_duration_since(*since).as_secs_f32() / GLIDE.as_secs_f32();
+            let shows = 1.0 - made.now.saturating_sub(*since).as_secs_f32() / GLIDE.as_secs_f32();
             now[LEAVES] = DeckItem { dx: by.0 * gone, dy: by.1 * gone, shows: shows.max(0.0), ..item.clone() };
         }
+        let mut at = At { moving: false, ..at };
+        self.motion.follow(&mut now, &mut at);
+        self.moving = at.moving;
         for (row, item) in now.into_iter().enumerate() {
             match self.shown.row_data(row) {
                 Some(was) if was == item => {}
@@ -872,7 +886,7 @@ impl DeckState {
         if made.result_follows && self.told_at.is_none() && b.result_told(side).is_some() {
             self.told_at = Some(made.now);
         }
-        let stays = self.told_at.is_some_and(|since| made.now.saturating_duration_since(since) < RESULT_COMES);
+        let stays = self.told_at.is_some_and(|since| made.now.saturating_sub(since) < RESULT_COMES);
         let says = found.map(|(says, _)| says).or_else(|| self.bands.last().filter(|_| stays));
         let (bands, edges) = self.bands.follow(says, made.now, made.motion);
         if bands.is_empty() && self.banded.is_empty() {
@@ -1458,7 +1472,7 @@ mod tests {
     #[test]
     fn a_telop_leaves() {
         let telop = |value| Item { value, ..Item::of(Kind::Telop(1)) };
-        let (start, mut telops) = (Instant::now(), Telops::default());
+        let (start, mut telops) = (Duration::from_secs(1), Telops::default());
         let mut at = |items: &[Item], after: Duration, motion: bool| {
             let mut items = items.to_vec();
             let gone = telops.follow(&mut items, start + after, motion);
@@ -1514,7 +1528,7 @@ mod tests {
     /// The description shows as it opens, and is there at once of whatever it is of next.
     #[test]
     fn a_description_shows_once() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let mut g = Glides::default();
         g.follow(&[], ROOM, start, true);
         let of = |chip| Item { chip, ..Item::of(Kind::Description) };
@@ -1528,7 +1542,7 @@ mod tests {
     /// The next chip comes to its button from the queue as large as it was there, and the used one goes on ahead of it.
     #[test]
     fn the_next_chip_grows_on_its_way() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let sized = |i: Item, w: f32, h: f32| Item { at: Place { w, h, ..i.at }, ..i };
         let mut g = Glides::default();
         g.follow(&[sized(chip(Kind::Next, 1, 900.0), 120.0, 114.0), sized(chip(Kind::Chip, 2, 800.0), 80.0, 114.0)], ROOM, start, true);
@@ -1544,7 +1558,7 @@ mod tests {
     /// its place; with Reduce motion each is where it is at once.
     #[test]
     fn a_chip_goes_to_its_place() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let end = start + GLIDE * 2;
         let mut g = Glides::default();
         assert_eq!(g.follow(&[chip(Kind::Chip, 3, 100.0)], ROOM, start, true), [(0.0, 0.0, 1.0)], "the room is new: nothing moves");
@@ -1567,7 +1581,7 @@ mod tests {
     /// stays as it was till then. The Regular chip does neither.
     #[test]
     fn a_hand_is_shuffled_in_its_place() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let hand = |shuffled: bool, first: u32| -> Vec<Item> {
             (0..5u8).map(|s| Item { chip: Some(ChipHandle(if s == 0 { 0 } else { first } as _)), shuffled: shuffled && s != 0, ..chip(Kind::Chip, s, 100.0 * f32::from(s)) }).collect()
         };
@@ -1596,7 +1610,7 @@ mod tests {
     /// A card a button takes goes to it and stays there; given back, it goes to its place.
     #[test]
     fn a_held_card_goes_to_its_button() {
-        let start = Instant::now();
+        let start = Duration::from_secs(1);
         let (hand, held) = ([chip(Kind::Chip, 0, 0.0)], [Item { held: true, ..chip(Kind::Chip, 0, 300.0) }]);
         for motion in [true, false] {
             let mut g = Glides::default();

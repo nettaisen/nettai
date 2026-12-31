@@ -58,7 +58,7 @@ component View inherits Rectangle {
             width: root.picture.width;
             height: root.picture.height;
             background: Theme.inset;
-            opacity: DeckView.paused ? 0.5 : 0;
+            opacity: 0.5 * DeckView.dark;
         }
         if root.deck: Rectangle {
             for item in DeckView.items: DeckPiece {

@@ -2909,6 +2909,7 @@ out)`, `set_language`), and has a transport:
 | `rounds()` | each round's first tick, in order (the file's marks): the bar's marks |
 | `position()`, `time()`, `round()`, `at_end()` | where it is |
 | `seek(tick)`, `seek_time(time)` | go there (past the end: the end) |
+| `once_more(ticks, each)` | play the ticks before this one again, silently, `each` told at every one, and be back as it was: for a host whose own drawing follows the battle |
 | `skip(seconds)` | five seconds on, or back with -5 (299 ticks) |
 | `previous_round()`, `next_round()` | to the round's start (from it, or from its first second while playing, to the round before's); to the next round's |
 | `step_forward()`, `step_back()` | a frame on (with its sound), a frame back |

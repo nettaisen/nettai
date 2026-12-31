@@ -119,6 +119,11 @@ impl Clock {
         self.owed = 0.0;
     }
 
+    /// The part of a tick gone by since the last: less than none where that ran early.
+    pub(crate) fn owed(&self) -> f64 {
+        self.owed
+    }
+
     /// The ticks due after `elapsed` more time at `speed` times the
     /// original's rate: at most [`MOST_ELAPSED`]'s, the part of a tick left
     /// over kept; on a display with frames to spare, a late frame that owes

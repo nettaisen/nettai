@@ -3920,7 +3920,8 @@ screen runs the ticks due, presents the picture into the window's texture if one
   or the graphics may have changed). It is opened as the viewer is, with the window's graphics, mode and language,
   so Enhanced or Original matches; it indexes the replay ahead a slice of 600 ticks at a time while nothing is
   asked, and for a preview seeks to its second's first tick and presents that console (`Viewer::present_view`) at
-  the window's density (the scale rounded, at least 1). A preview is asked for one at a time, the latest hovered
+  the window's density (the scale rounded, at least 1). In the Modern style it has the battle deck and is 284 by 160
+  (docs/design/battle-deck.md §5). A preview is asked for one at a time, the latest hovered
   only (the thread takes the last of what is waiting), at most every 120 ms; drawn ones are kept by their
   `Bucket` (the second, the console, the density) in a cache of 32 MB at most, the least lately seen going first,
   and while a second's own isn't drawn the nearest kept of its console shows (none: the box alone). Nothing of the

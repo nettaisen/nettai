@@ -273,19 +273,28 @@ beside the field.
 ## 5. Replays and their videos
 
 A replay is shown as a battle is (`Viewer::set_deck`): the deck of the side watched is followed every tick, so a seek
-lands on the deck as it was played. It takes no presses, shows no keys, and has no pad. What moves in it goes by a clock
-of the replay's (`Watching::clock`): it stands still while the replay is paused, and goes at its speed.
+lands on the deck as it was played. It takes no presses, shows no keys, and has no pad.
+
+**What it shows is its tick's.** Everything that moves on the deck, in a match too, is worked out in Rust from the
+battle's time (`battle/motion.rs`, `DeckItem.moves`), and nothing in `deck.slint` animates by itself: so it stands still
+while a replay is paused and goes at its speed. Where a replay is landed on, the 240 ticks before are played once more,
+silently (`Viewer::once_more`), through the same code, so what was under way there is under way. The viewer, its small
+picture, the seek bar's previews and a video all do so.
+
+- **The seek bar's previews** are drawn as a video's frames are, at 284 by 160 units (`thumbnails.rs`, `WithDeck`).
 
 - **The other player's small picture** has its own deck, in a room of 1200 by 800 units made small.
 - **Both on one screen**: the plates, the gauge and the banners are shared, and each player's hand is under their own
   side (`deck::Seat`: `Left` and `Right`), in two short rows; upright, one hand under the other.
 - **A video** has the same components, drawn off the screen (`battle/pictured.rs`): the thread that makes it has a Slint
-  platform of its own, on the replay's clock, and draws `DeckPicture` with Slint's software renderer on a clear ground.
+  platform of its own, and draws `DeckPicture` with Slint's software renderer on a clear ground.
   `nettai_frontend::video` lays that over each frame (`Over`). Its pictures are 16:9: 720, 1080 or 1440 high; of two
   side by side, 540, 720 or 1080. The other styles' videos are the game's frame, as they were.
 
 ## 6. Tests
 
+- `a_deck_landed_on_is_as_it_was_played` (by name: it needs the ROMs) lands about a replay of each game and compares every
+  value drawn with playing straight there. `previews_have_the_deck` (likewise) draws the seek bar's previews.
 - `a_videos_decks` (nettai's, run by name: it needs the ROMs) makes a video of each kind from a recorded set.
 
 - `crates/nettai-frontend/src/deck/tests.rs` plays all three games on every layout, by the keys alone and by the pointer

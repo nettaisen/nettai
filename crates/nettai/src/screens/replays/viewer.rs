@@ -34,11 +34,12 @@ use nettai_ui::Control;
 use crate::control::Part;
 use super::export::game_for_thread;
 use super::indexing::{Indexing, Taken};
-use super::thumbnails::{Bucket, Thumbnails};
+use super::thumbnails::{Bucket, Thumbnails, WithDeck};
 use super::{clock, name, played};
 use crate::builds::posters::Posters;
 use crate::battle::deck::DeckState;
 use crate::battle::party::PartyState;
+use crate::battle::pictured::Style;
 use crate::nav::Key;
 use crate::shell::Shell;
 use crate::sound::Cue;
@@ -230,13 +231,23 @@ pub struct Watching {
     other_deck: DeckState,
     other_party: PartyState,
     kit: Option<std::rc::Rc<crate::builds::Kit>>,
-    /// The decks' time, from when it opened: it goes on as the replay plays, at its speed, and not while it is paused.
-    opened: Instant,
-    clock: Duration,
+    /// The decks are to be made of the ticks before this one: the replay was sought through, or they weren't followed.
+    landed: bool,
     posters: Posters,
     /// The game as the replay plays it, where it isn't the game's own: other content of it (the revision the
     /// replay was made on, `Games::other_ready`).
     ready: Option<std::rc::Rc<crate::games::Ready>>,
+}
+
+/// Tell the window the decks of the tick `viewer` is at: the shown side's in `room`, and the other's, in its small picture or
+/// beside the first, where it has one.
+fn show_decks_of(shell: &mut Shell, viewer: &mut Viewer, (deck, party): (&mut DeckState, &mut PartyState), (other_deck, other_party): (&mut DeckState, &mut PartyState), kit: &crate::builds::Kit, room: Room) {
+    let (side, now) = (viewer.view(), crate::battle::time_of_deck(viewer.time_shown()));
+    shell.show_watched(deck, party, viewer, side, kit, room, now);
+    if let Some(other) = viewer.other_deck_room() {
+        let inset = (other.seat != Seat::Right).then(|| shell.ui().global::<ReplaysView>().get_inset_width());
+        viewer.from_other_side(|viewer| shell.show_watched_other(other_deck, other_party, viewer, side ^ 1, kit, other, inset, now));
+    }
 }
 
 impl Watching {
@@ -248,7 +259,7 @@ impl Watching {
         }
         // (A party's partners are in the game's own picture; with the deck, they are the deck's.)
         viewer.set_partners(true);
-        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, builds_held: false, peeking: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, opened: Instant::now(), clock: Duration::ZERO, posters: Posters::default(), ready }
+        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, builds_held: false, peeking: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, landed: true, posters: Posters::default(), ready }
     }
 
     /// The game as the replay plays it, where it isn't the game's own (other content of it).
@@ -424,8 +435,7 @@ impl Watching {
     fn landed(&mut self) {
         self.queue.clear();
         self.surface.stale = true;
-        self.deck.jump();
-        self.other_deck.jump();
+        self.landed = true;
     }
 
     /// Whether the battle deck is round the picture, which the controls are over.
@@ -450,35 +460,25 @@ impl Watching {
         self.kit.clone()
     }
 
-    /// The decks' time goes on by a frame `elapsed` after the last, where the replay plays.
-    fn run_clock(&mut self, elapsed: Duration, playing: bool) {
-        if playing {
-            self.clock += elapsed.mul_f64(self.viewer.speed().factor());
-        }
-    }
-
-    fn deck_now(&self) -> Instant {
-        self.opened + self.clock
-    }
-
-    /// The deck as the tick shown has it, round the picture; or put away.
-    fn show_deck(&mut self, shell: &mut Shell) {
+    /// The decks as the tick shown has them, or put away. One landed on is made of the ticks before it, played again: what it
+    /// shows is then what playing there shows, whatever was shown before.
+    fn show_decks(&mut self, shell: &mut Shell) {
         let Some(room) = self.viewer.deck_room() else { return self.hide_deck(shell) };
-        let now = self.deck_now();
-        let ui = shell.ui();
-        let deck = ui.global::<nettai_ui::DeckView>();
-        deck.set_clock(self.clock.as_millis() as i64);
-        deck.set_clocked(true);
         let Some(kit) = self.kit(shell) else { return };
-        let side = self.viewer.view();
-        shell.show_watched(&mut self.deck, &mut self.party, &mut *self.viewer, side, &kit, room, now);
-        if room.seat == Seat::Alone {
-            return;
+        if room.seat == Seat::Left {
+            self.landed |= self.viewer.other_deck_room().is_none();
+            self.viewer.set_other_deck(Some(Room { seat: Seat::Right, ..room }));
         }
-        let beside = Room { seat: Seat::Right, ..room };
-        self.viewer.set_other_deck(Some(beside));
-        let Watching { viewer, other_deck, other_party, .. } = self;
-        viewer.from_other_side(|viewer| shell.show_watched_other(other_deck, other_party, viewer, side ^ 1, &kit, beside, None, now));
+        if std::mem::take(&mut self.landed) {
+            let ui = shell.ui();
+            self.deck.forget(&ui.global::<nettai_ui::DeckView>());
+            self.other_deck.forget(&ui.global::<OtherDeck>());
+            (self.party, self.other_party) = Default::default();
+            let Watching { viewer, deck, party, other_deck, other_party, .. } = self;
+            viewer.once_more(crate::battle::LEAD, |viewer| show_decks_of(shell, viewer, (deck, party), (other_deck, other_party), &kit, room));
+        }
+        let Watching { viewer, deck, party, other_deck, other_party, .. } = self;
+        show_decks_of(shell, viewer, (deck, party), (other_deck, other_party), &kit, room);
     }
 
     /// The deck is put away: the viewer goes, or shows the game's own picture.
@@ -490,6 +490,7 @@ impl Watching {
 
     /// The other console's deck is put away.
     fn hide_other_deck(&mut self, shell: &Shell) {
+        self.viewer.set_other_deck(None);
         self.other_deck.hide(&shell.ui().global::<OtherDeck>(), &mut Default::default());
         self.other_party = PartyState::default();
     }
@@ -527,7 +528,6 @@ impl Watching {
         }
         if by > 0 {
             self.viewer.step_forward();
-            self.clock += time_of(1);
             self.surface.stale = true;
         } else {
             self.viewer.step_back();
@@ -676,12 +676,17 @@ impl Watching {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         view.set_thumb_time(clock(time_of(tick as u64), true).into());
-        if self.thumbs.is_none() {
-            let Some(ready) = self.ready_in(shell) else { return };
-            self.thumbs = Some(Thumbnails::start(game_for_thread(shell, &ready, false), self.path.clone()));
-        }
         // (At the window's density, as the picture is: a whole multiple of the frame.)
         let density = ui.window().scale_factor().round().max(1.0) as u32;
+        // (In the battle's style, as the picture is: another's are another thread's.)
+        let deck = self.viewer.deck_room().map(|_| (self.viewer.both(), density));
+        if self.thumbs.as_ref().is_none_or(|thumbs| !thumbs.has_deck(deck)) {
+            let (Some(ready), Some(id)) = (self.ready_in(shell), shell.game()) else { return };
+            let game = || game_for_thread(shell, &ready, false);
+            let with = deck.map(|(both, density)| WithDeck { style: Style::of(shell, id), game: game(), both, density });
+            self.thumbs = Some(Thumbnails::start(game(), self.path.clone(), with));
+            view.set_thumb_wide(deck.is_some());
+        }
         let bucket = Bucket::of(tick, self.viewer.view(), density).shown_both(self.viewer.both());
         if let Some(thumbs) = &mut self.thumbs {
             thumbs.hover(Some(bucket));
@@ -879,7 +884,6 @@ impl Watching {
         let playing = self.playing();
         let began = Instant::now();
         let ran = if playing { self.viewer.advance(elapsed) } else { 0 };
-        self.run_clock(elapsed, playing);
         self.ended = match (self.viewer.at_end(), self.ended) {
             (false, _) => None,
             (true, Some(at)) => Some(at),
@@ -898,6 +902,7 @@ impl Watching {
         self.hand_sound(shell, elapsed, playing);
         let room = self.deck_room(shell);
         if room != self.viewer.deck_room() {
+            self.landed |= self.viewer.deck_room().is_none();
             self.viewer.set_deck(room);
             self.surface.stale = true;
         }
@@ -925,7 +930,7 @@ impl Watching {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         if shell.drawing {
-            self.show_deck(shell);
+            self.show_decks(shell);
         }
         self.show_held(&view);
         self.tell(&view);
@@ -939,13 +944,13 @@ impl Watching {
     /// The other console's picture, small in the shown one's bottom right corner: a whole multiple of the frame
     /// about a third of its width, a few of the game's pixels in from its corner, on the display's pixels.
     fn show_inset(&mut self, shell: &mut Shell) {
-        let now = self.deck_now();
         let Some(fit) = self.surface.fit() else { return };
         let multiple = ((fit.scale as f32 / INSET_PART).round() as u32).max(1);
         let other = self.viewer.view() ^ 1;
         // (In the battle's style, as the shown one is.)
         let room = shell.settings.style().deck().then_some(INSET_ROOM);
         if room != self.viewer.other_deck_room() {
+            self.landed |= self.viewer.other_deck_room().is_none();
             self.viewer.set_other_deck(room);
             self.inset.stale = true;
         }
@@ -981,12 +986,10 @@ impl Watching {
         view.set_inset_picture_width(at.w);
         view.set_inset_picture_height(at.h);
         view.set_inset_unit(unit);
-        let (Some(room), Some(kit)) = (room, self.kit(shell)) else { return self.hide_other_deck(shell) };
+        let Some(room) = room else { return self.hide_other_deck(shell) };
         let deck = ui.global::<OtherDeck>();
         deck.set_width(room.width);
         deck.set_height(room.height);
-        let Watching { viewer, other_deck, other_party, .. } = self;
-        viewer.from_other_side(|viewer| shell.show_watched_other(other_deck, other_party, viewer, other, &kit, room, Some(width), now));
     }
 
     /// The input display's buttons: each side's as the tick shown holds them (the battle's own, as Practice's
@@ -1154,20 +1157,24 @@ mod tests {
         let (replay, _) = recorded(&content, "exe6", 7);
         let renderer = graphics(&content, 0x001F).renderer(Enhancements::NONE, None);
         let mut w = Watching::new(Box::new(Viewer::with(&content, &replay, None, renderer, None, None).unwrap()), PathBuf::new(), None, Overlays::default(), None);
-        let frame = Duration::from_millis(16);
+        let frame = Duration::from_millis(5);
         let on = |w: &mut Watching| {
-            let was = w.deck_now();
-            w.run_clock(frame, w.playing());
-            w.deck_now() - was
+            let was = w.viewer.time_shown();
+            w.viewer.advance(frame);
+            (w.viewer.time_shown() - was).as_micros()
         };
-        assert_eq!(on(&mut w), frame);
+        let near = |a: u128, b: u128| a.abs_diff(b) < 50;
+        let (one, two) = (on(&mut w), on(&mut w));
+        assert!(near(one, 5000) && near(two, 5000), "{one} {two}: by the frame, not by the tick");
         w.set_speed(3);
-        assert_eq!(on(&mut w), 4 * frame);
+        let four = on(&mut w);
+        assert!(near(four, 20_000), "{four}");
         w.viewer.set_paused(true);
-        assert_eq!(on(&mut w), Duration::ZERO);
-        let was = w.deck_now();
+        let was = w.viewer.time_shown();
+        assert_eq!((on(&mut w), was), (0, time_of(w.viewer.position() as u64)));
         w.step(1);
-        assert_eq!(w.deck_now() - was, time_of(1));
+        assert_eq!(w.viewer.time_shown(), time_of(w.viewer.position() as u64));
+        assert!(w.viewer.time_shown() > was);
     }
 
     /// The index comes from its thread: each frame takes in the parts made since, the edge going on with them and

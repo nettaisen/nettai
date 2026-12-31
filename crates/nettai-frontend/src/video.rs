@@ -184,8 +184,22 @@ pub trait Over {
     /// Each console's picture.
     fn picture(&self) -> Picture;
 
+    /// The video starts at the tick `viewer` is at, which it is left at.
+    fn start(&mut self, viewer: &mut Viewer);
+
     /// What is over each picture shown, from the left, at the tick `viewer` has just played: asked once a tick, in order.
     fn draw(&mut self, viewer: &mut Viewer) -> Vec<Drawing>;
+}
+
+/// The picture of the console `viewer` shows now with `over` it, 0x00RRGGBB, as a video has it.
+pub fn present_under(viewer: &mut Viewer, picture: &Picture, over: &Drawing) -> Vec<u32> {
+    let shape = Shape::of(picture);
+    let mut drawn = vec![0; shape.drawn.0 * shape.drawn.1];
+    viewer.renderer().size = picture.frame;
+    viewer.present(&mut drawn, shape.drawn.0, shape.drawn.1);
+    let mut shown = vec![0; shape.shown.0 * shape.shown.1];
+    presenters::lay_over(&drawn, over, shape, &mut shown);
+    shown
 }
 
 /// What a video is made of ([`export`]).
@@ -413,6 +427,9 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, mut over: 
     if viewer.position() != ticks.start {
         return Err(stopped(viewer));
     }
+    if let Some(over) = over.as_deref_mut() {
+        over.start(viewer);
+    }
     // (Each console's picture is presented at its own size; with both, the
     // rows of the two are put side by side. The sound is a track a console
     // shown, in the same order.)
@@ -420,7 +437,7 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, mut over: 
         Some(over) => {
             let picture = over.picture();
             viewer.renderer().size = picture.frame;
-            Shape { drawn: (picture.frame.width * picture.scale as usize, picture.frame.height * picture.scale as usize), shown: (picture.width as usize, picture.height as usize) }
+            Shape::of(&picture)
         }
         None => Shape::whole(WIDTH * scale as usize, HEIGHT * scale as usize),
     };

@@ -59,9 +59,14 @@ impl Write for Sink {
     }
 }
 
+/// A set recorded ([`record_bytes`]), read.
+pub(crate) fn record(content: &Arc<Content>, game: &str, seed: u32, most: u64) -> Result<Replay, String> {
+    Replay::read(&record_bytes(content, game, seed, most)?).map_err(|e| e.to_string())
+}
+
 /// A set of `game` played by itself from `seed` (both navis pressing at random) for `most` ticks at the most,
 /// recorded.
-fn record(content: &Arc<Content>, game: &str, seed: u32, most: u64) -> Result<Replay, String> {
+pub(crate) fn record_bytes(content: &Arc<Content>, game: &str, seed: u32, most: u64) -> Result<Vec<u8>, String> {
     let m = nettai_match::Match { seed: Some(seed), ..nettai_match::pick::live(content, game, seed, None)? };
     let sink = Sink::default();
     let opponent = Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst };
@@ -85,7 +90,7 @@ fn record(content: &Arc<Content>, game: &str, seed: u32, most: u64) -> Result<Re
     }
     drop(s);
     let bytes = sink.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    Replay::read(&bytes).map_err(|e| e.to_string())
+    Ok(bytes)
 }
 
 /// `replay` as a file's bytes, said to be `info`'s, its input cut after `ticks` ticks (none: all of it).

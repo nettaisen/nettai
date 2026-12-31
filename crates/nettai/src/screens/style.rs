@@ -169,7 +169,7 @@ impl Cards {
                     party: Default::default(),
                     result_follows: false,
                     held: Buttons::empty(),
-                    now: Instant::now(),
+                    now: crate::battle::time_of_deck(Default::default()),
                     motion: false,
                     field: 0.0,
                     redrawn: enhancements.chips.then_some(*shown as f32 / width),

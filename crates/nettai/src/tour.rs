@@ -58,6 +58,8 @@ mod confirm_keys;
 mod deck;
 mod practice;
 mod replays;
+#[cfg(test)]
+pub(crate) use replays::{record as record_set, record_bytes};
 
 /// Whether the walk takes part `part` of its steps: all of them, or those `NETTAI_TOUR_ONLY` names (`shell`,
 /// `packs`, the screens' own: `practice`, `builds`, `build-tabs`, `party`, `play`, `replays`), for looking at one screen

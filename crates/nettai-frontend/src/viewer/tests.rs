@@ -115,6 +115,12 @@ fn a_seek_lands_where_playing_straight_gets() {
                 let what = format!("{game} side {view}, a seek {what}");
                 v.seek(to);
                 same(&mut v, &s, to.min(length), &what);
+                // (The ticks before it once more leave it where and as it was, the sound to come with it.)
+                let mut seen = Vec::new();
+                v.once_more(100, |v| seen.push(v.position()));
+                let to = to.min(length);
+                assert_eq!(seen, (to.saturating_sub(100)..to).collect::<Vec<_>>(), "{what}");
+                same(&mut v, &s, to, &what);
                 follow(&mut v, &s, 40, &what);
             }
             assert_eq!(v.diverged(), None, "{game}");

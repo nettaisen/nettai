@@ -127,6 +127,8 @@ export global ReplaysView {
     // The bar's preview (docs/design/app-ui.md §2.96): the battle at the time under the pointer (or, until it is
     // drawn, the nearest drawn), whether there is one yet, and the time under the pointer.
     in property <image> thumb;
+    // It has the battle deck: a wide window's shape.
+    in property <bool> thumb-wide;
     in property <bool> thumb-shown;
     in property <string> thumb-time;
     // Both builds may be shown (the match's setups were open), and are: the console shown's player's at the
@@ -1134,6 +1136,7 @@ component ReplayBar inherits SeekBar {
     grips: true;
     thumb-shown: ReplaysView.thumb-shown;
     thumb: ReplaysView.thumb;
+    thumb-width: ReplaysView.thumb-wide ? 284px : 240px;
     thumb-time: ReplaysView.thumb-time;
     // (The bar's place, which the preview and the ⋯ menu go by. The viewer's keys are its own: no focus comes here.)
     Focusable {
@@ -1561,7 +1564,7 @@ component ViewerPage inherits Rectangle {
         frame-y: Shell.picture-y;
         unit: Shell.picture-height / max(1, Shell.picture-rows);
         items: OtherDeck.items;
-        paused: OtherDeck.paused;
+        dark: OtherDeck.dark;
         stack: OtherDeck.stack;
         bands: OtherDeck.bands;
         dimming: OtherDeck.dimming;
@@ -1632,7 +1635,7 @@ component ViewerPage inherits Rectangle {
                     frame-y: ReplaysView.inset-picture-y / parent.small;
                     unit: ReplaysView.inset-unit / parent.small;
                     items: OtherDeck.items;
-                    paused: OtherDeck.paused;
+                    dark: OtherDeck.dark;
                     stack: OtherDeck.stack;
                     bands: OtherDeck.bands;
                     dimming: OtherDeck.dimming;

@@ -70,7 +70,7 @@ use crate::deck::{Deck, Decked, Item, Room, Seat, Shape};
 use crate::driver::Place;
 use crate::game::{Graphics, Loaded};
 use crate::party::Tabs;
-use crate::player::{Clock, MOST_SAMPLES, tick_at, time_of};
+use crate::player::{Clock, FRAME_RATE, MOST_SAMPLES, tick_at, time_of};
 use crate::replay::{End, Info, Refused, Replay, ReplayPlayer};
 use crate::session::Session;
 use nettai_audio::{BankRemixes, BattleAudio, RoundMusic, SoundCue};
@@ -647,9 +647,39 @@ impl Viewer {
         self.run(true)
     }
 
+    /// The time into the replay: its ticks', and the part of the next one gone by as it plays (a little short of the last
+    /// one's, on a display at the ticks' own rate).
+    pub fn time_shown(&self) -> Duration {
+        let owed = self.clock.owed();
+        let (ticks, part) = (time_of(self.position() as u64), Duration::from_secs_f64(owed.abs() / FRAME_RATE));
+        if owed < 0.0 { ticks.saturating_sub(part) } else { ticks + part }
+    }
+
     /// A frame back: the tick before this one, in silence.
     pub fn step_back(&mut self) {
         self.seek(self.position().saturating_sub(1));
+    }
+
+    /// The `ticks` ticks before this one once more, for a host that keeps something of what it was shown (a deck's motion) and
+    /// wasn't following: `each` is told the viewer at each of them, in order, and it is left exactly as it was, its sound,
+    /// what of that is due and its clock with it. (None of it is heard or made.)
+    pub fn once_more(&mut self, ticks: u32, mut each: impl FnMut(&mut Viewer)) {
+        let audio = self.audio.take();
+        let here = self.state();
+        let from = here.tick.saturating_sub(ticks);
+        let (kept, _) = self.nearest(from);
+        self.restore(kept);
+        while self.position() < here.tick {
+            if self.position() >= from {
+                each(self);
+            }
+            if !self.play(false) {
+                break;
+            }
+        }
+        let Viewer { session, renderer, tabs, decks, audio: none, view, rounds, .. } = self;
+        put(&here, session, renderer, tabs, decks, none, *view, rounds);
+        self.audio = audio;
     }
 
     // ---- Seeking -----------------------------------------------------------

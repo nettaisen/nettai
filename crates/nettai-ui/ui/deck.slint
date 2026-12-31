@@ -12,7 +12,6 @@ import { Nav } from "@tayne/nav.slint";
 import { Cursor } from "@tayne/cursor.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
-import { Pulse } from "motion.slint";
 import { CrossKey } from "cross.slint";
 
 export enum DeckKind {
@@ -58,6 +57,48 @@ export struct StackIcon {
     icon: image,
     x: float,
     y: float,
+}
+
+// A turn, as the words over the gauge say it: its number, how many are left before it begins (0: it has), whether it is the
+// last, with no time to it yet (`open`), and the seconds it has left.
+export struct DeckTurn {
+    number: int,
+    left: int,
+    last: bool,
+    open: bool,
+    seconds: int,
+}
+
+// How a piece is on its way from what it was, each 0 to 1 but `lift`: worked out by the app, of the battle's own time
+// (crates/nettai/src/battle/motion.rs). Nothing the battle does is animated here.
+export struct DeckMoves {
+    // The light over it as something about it is news, 1 as that comes.
+    lit: float,
+    // It is chosen, by its line; and by its ground.
+    chosen: float,
+    filled: float,
+    // The mouse is on it; it is pressed; it isn't dim.
+    hover: float,
+    held: float,
+    clear: float,
+    // How far down from its place it is, in units (less than 0: up).
+    lift: float,
+    // How far out it is of what it drops from.
+    comes: float,
+    // Its HP, and what was just lost, going after it.
+    hp: float,
+    trail: float,
+    // The gauge's: that it has something, how full it is (or was last), whether that is the last turn's, and how much it is
+    // green, has its arrows and has them still; and the field's part that is the player's.
+    shown: float,
+    full: float,
+    last: bool,
+    green: float,
+    points: float,
+    quiet: float,
+    area: float,
+    // The turn to say: the one before, till its words are gone.
+    turn: DeckTurn,
 }
 
 export struct DeckItem {
@@ -131,6 +172,7 @@ export struct DeckItem {
     // The mouse is on it, where a click does something; and it is pressed.
     over: bool,
     down: bool,
+    moves: DeckMoves,
 }
 
 // What a banner says.
@@ -241,7 +283,7 @@ export struct DimmingShown {
 export global OtherDeck {
     in property <bool> shown;
     in property <[DeckItem]> items;
-    in property <bool> paused;
+    in property <float> dark;
     in property <BandsShown> bands;
     in property <DimmingShown> dimming;
     in property <[StackIcon]> stack;
@@ -253,16 +295,12 @@ export global OtherDeck {
 export global DeckView {
     in property <bool> shown;
     in property <[DeckItem]> items;
-    // The battle is stopped for the custom screen: the field is dark under the deck.
-    in property <bool> paused;
+    // How dark the field is under the deck, 0 to 1: the battle is stopped for the custom screen.
+    in property <float> dark;
     // What goes on by itself does: the light over what waits, the stripes, the arrows.
     in property <bool> motion;
-    // A battle watched has a clock of its own (`clocked`), which stands still while it is paused.
-    in property <bool> clocked;
+    // The battle's time, which that goes by.
     in property <duration> clock;
-    pure public function ticks() -> duration {
-        return self.clocked ? self.clock : animation-tick();
-    }
     in property <BandsShown> bands;
     in property <DimmingShown> dimming;
     // The chips picked, as their icons over the navi (the fight's own stack), the last picked first: over the dark.
@@ -348,46 +386,33 @@ component Line inherits Text {
     overflow: elide;
 }
 
-// The ground of a piece, lit a moment as `seq` changes (a chip picked), and a little while the mouse is on it.
+// The ground of a piece, `lit` over it as something is news (a chip picked), and a little as the mouse is on it.
 component Ground inherits Rectangle {
     in property <length> cut: 9px;
     in property <brush> background-now: Theme.shade;
     in property <brush> line-now: Theme.line;
-    in property <int> seq;
-    in property <bool> over;
+    in property <float> lit;
+    in property <float> hover;
     in property <color> light: Theme.action;
-    // There is nothing on it: it is as it is at once.
-    in property <bool> empty;
     Cut {
         cut: root.cut;
         background: root.background-now;
         line: root.line-now;
-        animate background, line {
-            duration: root.empty ? 0ms : Theme.quick;
-        }
     }
 
     Cut {
         cut: root.cut;
         background: Theme.text.with-alpha(0.12);
         line: transparent;
-        opacity: root.over ? 1 : 0;
-        animate opacity {
-            duration: Theme.quick;
-        }
-    }
-
-    pulse := Pulse {
-        seq: root.seq;
-        duration: Theme.settle;
+        opacity: root.hover;
     }
 
     Cut {
         cut: root.cut;
-        visible: pulse.v > 0 && !root.empty;
+        visible: root.lit > 0;
         background: root.light.with-alpha(0.6);
         line: root.light;
-        opacity: pulse.v;
+        opacity: root.lit;
     }
 }
 
@@ -398,7 +423,7 @@ component Breath inherits Rectangle {
         cut: root.cut;
         background: white;
         line: transparent;
-        opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(DeckView.ticks(), 1.1s) / 1.1s * 360deg) : 0;
+        opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(DeckView.clock, 1.1s) / 1.1s * 360deg) : 0;
     }
 }
 
@@ -546,17 +571,12 @@ component Card inherits Rectangle {
     // (A Program Advance's is made for the room there is.)
     property <length> art-height: root.item.class == DeckClass.advance ? root.most - (root.narrow ? 4px : 0px) : root.item.picture.width > 0 ? min(root.most, (self.width - 2px) * root.item.picture.height / root.item.picture.width) : root.most;
     property <length> art-y: root.head + (root.most - root.art-height) / 2;
-    opacity: root.item.dim ? 0.45 : 1;
-    animate opacity {
-        duration: Theme.quick;
-    }
+    opacity: 0.45 + 0.55 * root.item.moves.clear;
     Ground {
-        background-now: root.blank ? Theme.inset.with-alpha(0.55) : root.chosen ? Theme.action : Theme.shade;
-        line-now: root.blank ? Theme.line.with-alpha(0.4) : root.chosen ? Theme.action : root.class;
-        // (`value`: the shuffles it has landed from.)
-        seq: root.item.picked + 10 * root.item.value;
-        over: root.item.over;
-        empty: root.blank;
+        background-now: root.blank ? Theme.inset.with-alpha(0.55) : Theme.action.mix(Theme.shade, root.item.moves.filled);
+        line-now: root.blank ? Theme.line.with-alpha(0.4) : Theme.action.mix(root.class, root.item.moves.chosen);
+        lit: root.item.moves.lit;
+        hover: root.item.moves.hover;
     }
 
     Image {
@@ -780,14 +800,11 @@ component FormCard inherits Rectangle {
     in property <DeckItem> item;
     property <bool> keyed: root.item.key != "" && !Nav.pad;
     // (Dim, its ground stays: it may be over the field.)
-    property <float> strength: root.item.dim ? 0.45 : 1;
-    animate strength {
-        duration: Theme.quick;
-    }
+    property <float> strength: 0.45 + 0.55 * root.item.moves.clear;
     Ground {
         background-now: Theme.shade;
         line-now: Theme.line;
-        over: root.item.over;
+        hover: root.item.moves.hover;
     }
 
     // (Redrawn, it is at the row's end behind a slanted edge, as in the build editor's tiles.)
@@ -1014,15 +1031,12 @@ component DeckButton inherits Rectangle {
     property <length> art-width: root.width - 2px - (root.chip && !root.tall ? 52px : 0px);
     property <length> art-height: root.height - root.head - (root.foot > 0px ? root.foot + 3px : 1px);
     // (Dim, its ground stays: it may be over the field.)
-    property <float> strength: root.item.dim ? 0.45 : 1;
-    animate strength {
-        duration: Theme.quick;
-    }
+    property <float> strength: 0.45 + 0.55 * root.item.moves.clear;
     Ground {
-        background-now: root.lit ? Theme.action : root.chosen ? Theme.raised : Theme.shade;
-        line-now: root.chosen ? Theme.action : root.chip ? Theme.bug : Theme.line;
-        seq: root.item.picked + (root.item.on ? 100 : 0);
-        over: root.item.over;
+        background-now: Theme.action.mix(Theme.raised.mix(Theme.shade, root.item.moves.chosen), root.item.moves.filled);
+        line-now: Theme.action.mix(root.chip ? Theme.bug : Theme.line, root.item.moves.chosen);
+        lit: root.item.moves.lit;
+        hover: root.item.moves.hover;
     }
 
     if root.lit: Rectangle {
@@ -1181,17 +1195,9 @@ component CustomTab inherits Rectangle {
     in property <DeckItem> item;
     clip: true;
     Rectangle {
-        property <float> down: 0;
-        init => {
-            self.down = 1;
-        }
-        y: Theme.motion ? (self.down - 1) * parent.height : 0px;
+        y: (root.item.moves.comes - 1) * parent.height;
         width: parent.width;
         height: parent.height;
-        animate down {
-            duration: Theme.quick;
-            easing: ease-out;
-        }
         HangTab {
             lean: 12px;
             background: root.item.held ? Theme.line : root.item.over ? Theme.action.brighter(0.2) : Theme.action;
@@ -1200,7 +1206,7 @@ component CustomTab inherits Rectangle {
         if !root.item.held: HangTab {
             lean: 12px;
             background: white;
-            opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(DeckView.ticks(), 1.1s) / 1.1s * 360deg) : 0;
+            opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(DeckView.clock, 1.1s) / 1.1s * 360deg) : 0;
         }
 
         HorizontalLayout {
@@ -1262,11 +1268,11 @@ component Main inherits Rectangle {
     Ground {
         // (The next chip is a card, as those beside it.)
         cut: root.next ? 9px : 12px;
-        background-now: root.item.held ? Theme.line : root.lit || root.cuts ? Theme.action : Theme.shade;
-        line-now: root.lit || root.cuts ? Theme.action : root.next && !root.item.dim ? (root.item.moody ? root.item.mood-line : Theme.action) : Theme.line;
-        // (Lit at a pick, at each of the last seconds, and as Custom can be pressed.)
-        seq: root.item.value + (root.custom && root.lit ? 1 : 0) + (root.last ? root.item.seconds * 100 : 0);
-        over: root.item.over;
+        background-now: Theme.line.mix(Theme.action.mix(Theme.shade, root.item.moves.filled), root.item.moves.held);
+        line-now: Theme.action.mix(root.next && !root.item.dim ? (root.item.moody ? root.item.mood-line : Theme.action) : Theme.line, root.item.moves.chosen);
+        // (At a pick, at each of the last seconds, and as Custom can be pressed.)
+        lit: root.item.moves.lit;
+        hover: root.item.moves.hover;
         light: root.last ? Theme.bad : white;
     }
 
@@ -1548,20 +1554,6 @@ component FootBand inherits Path {
 component HpBar inherits Rectangle {
     in property <DeckItem> item;
     in property <bool> theirs;
-    property <float> left: root.item.value > 0 && root.item.most > 0 ? clamp(root.item.value / root.item.most, 0.004, 1) : 0;
-    // (Both are off at once to where they go: HP that goes a little at a time, as a worn-out navi's, starts them anew each
-    // time, and one slow to start would never get there.)
-    property <float> shown: root.left;
-    animate shown {
-        duration: Theme.quick;
-        easing: ease-out;
-    }
-    // (What was just lost, going after it.)
-    property <float> trail: root.left;
-    animate trail {
-        duration: 3 * Theme.settle;
-        easing: ease-out;
-    }
     FootBand {
         width: 100%;
         height: 100%;
@@ -1569,19 +1561,19 @@ component HpBar inherits Rectangle {
         fill: Plates.bar;
     }
 
-    if root.trail > 0: FootBand {
+    if root.item.moves.trail > 0: FootBand {
         width: 100%;
         height: 100%;
         theirs: root.theirs;
-        part: root.trail;
+        part: root.item.moves.trail;
         fill: Theme.bad;
     }
 
-    if root.shown > 0: FootBand {
+    if root.item.moves.hp > 0: FootBand {
         width: 100%;
         height: 100%;
         theirs: root.theirs;
-        part: root.shown;
+        part: root.item.moves.hp;
         fill: root.item.tone == 2 ? Theme.bad : Theme.good;
     }
 }
@@ -1752,29 +1744,18 @@ component Status inherits Rectangle {
             y: (root.upper - self.height) / 2 + 1px;
             width: root.small ? 16px : 24px;
             height: self.width;
-            // (Not before its light: that is a frame or two after it is set.)
-            visible: root.item.on && !root.down && !(DeckView.motion && root.fresh && !root.lit);
+            visible: root.item.on && !root.down;
             // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
             property <color> side: root.mine ? BandColors.lit(BandTone.mine) : BandColors.lit(BandTone.theirs);
-            comes := Pulse {
-                seq: root.times;
-                duration: DeckView.motion ? Theme.set-piece : 0ms;
-            }
-
-            property <bool> shines: comes.v > 0;
-            changed shines => {
-                if (self.shines) {
-                    root.lit = true;
-                }
-            }
+            property <float> comes: root.item.moves.lit;
             Rectangle {
-                property <length> out: 24px * (1 - comes.v * comes.v);
+                property <length> out: 24px * (1 - mark.comes * mark.comes);
                 x: -self.out;
                 y: -self.out;
                 width: parent.width + 2 * self.out;
                 height: parent.height + 2 * self.out;
-                visible: comes.v > 0;
-                opacity: comes.v;
+                visible: mark.comes > 0;
+                opacity: mark.comes;
                 border-width: 3px;
                 border-color: parent.side;
             }
@@ -1788,9 +1769,9 @@ component Status inherits Rectangle {
 
             // (White, then its side's color, off it.)
             Rectangle {
-                visible: comes.v > 0;
-                background: parent.side.mix(white, 1 - max(0, comes.v * 2 - 1));
-                opacity: min(1, comes.v * 1.15);
+                visible: mark.comes > 0;
+                background: parent.side.mix(white, 1 - max(0, mark.comes * 2 - 1));
+                opacity: min(1, mark.comes * 1.15);
             }
         }
 
@@ -1808,16 +1789,6 @@ component Status inherits Rectangle {
         }
     }
 
-    property <bool> fresh: root.item.fresh;
-    property <int> times;
-    // (The light of the one being set has come.)
-    property <bool> lit;
-    changed fresh => {
-        root.lit = false;
-        if (root.fresh) {
-            root.times += 1;
-        }
-    }
 }
 
 // A slanted end, leaning right: `falls` its left part (a side's own at its right), else its right.
@@ -1849,28 +1820,18 @@ component Telop inherits Rectangle {
     property <length> words: art.width > 0 ? art.width : 14px;
     // (It comes at once, all of it: lit in its side's color, down onto its place, and a ring goes out from it. Another
     // chip's in its place comes as it did, the same chip's again too: its `value`.)
-    property <string> said: root.item.text + root.item.value;
-    property <int> nth;
-    changed said => {
-        root.nth += 1;
-    }
-    comes := Pulse {
-        at-start: !root.waits;
-        seq: root.nth;
-        duration: Theme.set-piece;
-    }
-
-    property <float> early: max(0, comes.v * 2 - 1);
+    property <float> comes: root.item.moves.lit;
+    property <float> early: max(0, root.comes * 2 - 1);
     x: 0;
     y: -14px * root.early * root.early;
     ring := Rectangle {
-        property <length> out: 34px * (1 - comes.v * comes.v);
+        property <length> out: 34px * (1 - root.comes * root.comes);
         x: -self.out;
         y: -self.out;
         width: root.width + 2 * self.out;
         height: root.height + 2 * self.out;
-        visible: comes.v > 0;
-        opacity: comes.v;
+        visible: root.comes > 0;
+        opacity: root.comes;
         border-width: 4px;
         border-color: root.side;
     }
@@ -1958,10 +1919,10 @@ component Telop inherits Rectangle {
     SideCut {
         theirs: root.theirs;
         cut: 12px;
-        visible: comes.v > 0;
+        visible: root.comes > 0;
         background: root.side.mix(white, 1 - root.early);
         line: white;
-        opacity: min(1, comes.v * 1.15);
+        opacity: min(1, root.comes * 1.15);
     }
 }
 
@@ -1990,20 +1951,11 @@ component CounterHit inherits Rectangle {
     property <length> slash: root.height * 0.22;
     property <length> gap: root.height * 0.2;
     property <length> ends: root.slash + root.gap;
-    property <int> nth;
-    changed theirs => {
-        root.nth += 1;
-    }
-    comes := Pulse {
-        at-start: true;
-        seq: root.nth;
-        duration: Theme.set-piece;
-    }
-
-    property <float> early: max(0, comes.v * 2 - 1);
+    property <float> comes: root.item.moves.lit;
+    property <float> early: max(0, root.comes * 2 - 1);
     x: (root.theirs ? 60px : -60px) * root.early * root.early;
     for right in [false, true]: Leaning {
-        property <length> out: 26px * comes.v * comes.v;
+        property <length> out: 26px * root.comes * root.comes;
         x: right ? root.width - self.width + self.out : -self.out;
         width: root.slash + root.lean;
         height: root.height;
@@ -2047,9 +1999,9 @@ component CounterHit inherits Rectangle {
         width: plate.width;
         height: root.height;
         lean: root.lean;
-        visible: comes.v > 0;
+        visible: root.comes > 0;
         fill: root.side.mix(white, 1 - root.early);
-        opacity: min(1, comes.v * 1.15);
+        opacity: min(1, root.comes * 1.15);
     }
 }
 
@@ -2058,33 +2010,7 @@ component CounterHit inherits Rectangle {
 // the turn; once they have, the arrows are dim and still.
 component Gauge inherits Rectangle {
     in property <DeckItem> item;
-    property <float> full: root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0;
-    property <bool> ready: root.full >= 1 && !root.item.last;
-    // (What it had last, for as long as that takes to fade.)
-    property <float> kept;
-    property <bool> kept-ready;
-    property <bool> kept-last;
-    function keep() {
-        if (root.full > 0) {
-            root.kept = root.full;
-            root.kept-ready = root.ready;
-            root.kept-last = root.item.last;
-        }
-    }
-    changed full => {
-        root.keep();
-    }
-    init => {
-        root.keep();
-    }
-    property <float> lit: root.full > 0 ? 1 : 0;
-    property <float> green: (root.full > 0 ? root.ready : root.kept-ready) ? 1 : 0;
-    property <float> points: root.item.on ? 1 : 0;
-    property <float> quiet: root.item.dim ? 1 : 0;
-    animate lit, green, points, quiet {
-        duration: DeckView.motion ? Theme.settle : 0ms;
-        easing: ease-in-out;
-    }
+    property <float> full: root.item.moves.full;
     background: Plates.ink;
     Rectangle {
         x: 0;
@@ -2092,12 +2018,12 @@ component Gauge inherits Rectangle {
         width: parent.width;
         height: parent.height - 3px;
         clip: true;
-        if root.lit > 0: Rectangle {
+        if root.item.moves.shown > 0: Rectangle {
             x: 0;
-            width: parent.width * (root.full > 0 ? root.full : root.kept);
-            opacity: root.lit;
+            width: parent.width * root.full;
+            opacity: root.item.moves.shown;
             clip: true;
-            background: (root.full > 0 ? root.item.last : root.kept-last) ? Theme.bad.mix(Theme.inset, 0.5) : #2f8fa3;
+            background: root.item.moves.last ? Theme.bad.mix(Theme.inset, 0.5) : #2f8fa3;
             // (Where it has got to.)
             Rectangle {
                 x: parent.width - self.width;
@@ -2108,13 +2034,13 @@ component Gauge inherits Rectangle {
 
             // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and
             // round.)
-            if root.green > 0: Rectangle {
-                opacity: root.green;
+            if root.item.moves.green > 0: Rectangle {
+                opacity: root.item.moves.green;
                 clip: true;
                 background: #0f8f46;
                 Path {
                     property <length> stripe: parent.height * 1.5;
-                    x: DeckView.motion ? -self.stripe + mod(DeckView.ticks(), 0.6s) / 0.6s * self.stripe : -self.stripe;
+                    x: DeckView.motion ? -self.stripe + mod(DeckView.clock, 0.6s) / 0.6s * self.stripe : -self.stripe;
                     y: 0;
                     width: self.stripe * 60;
                     height: parent.height;
@@ -2142,15 +2068,15 @@ component Gauge inherits Rectangle {
             }
         }
 
-        if root.points > 0: Rectangle {
+        if root.item.moves.points > 0: Rectangle {
             // (From clear of the words, whatever they are, to the bar's ends, as many as there is room for.)
             property <length> clear: 82px;
             property <length> room: self.width / 2 - self.clear - 7px;
             property <int> each: max(0, floor((self.room - 7px) / 14px) + 1);
             property <length> step: self.each > 1 ? (self.room - 7px) / (self.each - 1) : 14px;
             // (The arrow lit, from the outer one in, and a rest after the inner one.)
-            property <float> at: DeckView.motion ? mod(DeckView.ticks(), 1.4s) / 1.4s * (self.each + 3) - 1 : 0;
-            opacity: root.points;
+            property <float> at: DeckView.motion ? mod(DeckView.clock, 1.4s) / 1.4s * (self.each + 3) - 1 : 0;
+            opacity: root.item.moves.points;
             for i in self.each * 2: Path {
                 property <int> out: floor(i / 2);
                 property <bool> right: mod(i, 2) == 1;
@@ -2162,33 +2088,23 @@ component Gauge inherits Rectangle {
                 viewbox-width: 7;
                 viewbox-height: 12;
                 fill: Theme.action;
-                opacity: self.shine + (0.25 - self.shine) * root.quiet;
+                opacity: self.shine + (0.25 - self.shine) * root.item.moves.quiet;
                 commands: self.right ? "M 5 0 L 7 0 L 2.4 6 L 7 12 L 5 12 L 0.4 6 Z" : "M 2 0 L 0 0 L 4.6 6 L 0 12 L 2 12 L 6.6 6 Z";
             }
         }
     }
 
     // (White as it fills up.)
-    full-now := Pulse {
-        seq: root.ready ? 1 : 0;
-        duration: DeckView.motion ? Theme.set-piece : 0ms;
-    }
-
     Rectangle {
-        visible: root.ready && full-now.v > 0;
+        visible: root.item.moves.lit > 0;
         background: white;
-        opacity: full-now.v;
+        opacity: root.item.moves.lit;
     }
 
     // (Its line, over and under it, goes from the one plate's color to the other's, and is as much in each as the field
     // is that side's.)
-    property <float> area: root.item.area;
-    property <float> mine-to: max(0, root.area - 0.2);
-    property <float> theirs-from: min(1, root.area + 0.2);
-    animate area {
-        duration: DeckView.motion ? Theme.set-piece : 0ms;
-        easing: ease-in-out;
-    }
+    property <float> mine-to: max(0, root.item.moves.area - 0.2);
+    property <float> theirs-from: min(1, root.item.moves.area + 0.2);
     for foot in [false, true]: Rectangle {
         y: foot ? parent.height - self.height : 0px;
         height: 1.5px;
@@ -2223,47 +2139,15 @@ component SweepEdge inherits Rectangle {
 // The turn, on the gauge's tab. Before its turn begins, how many are left.
 component Clock inherits Rectangle {
     in property <DeckItem> item;
-    // (What it says of, whose words change at once as its seconds go.)
-    property <int> of: root.item.turns-left > 0 ? -root.item.turns-left : root.item.last ? (root.item.on || root.item.most == 0 || root.item.seconds > 0 ? 1000 : 1001) : root.item.value;
-    property <string> says: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
-    property <color> ink: root.item.last && root.item.turns-left > 0 ? Theme.bad : Theme.text;
-    // (The words before, which go before these come.)
-    property <int> last-of;
-    property <string> last-says;
-    property <color> last-ink;
-    property <string> was;
-    property <color> was-ink;
-    property <int> times;
-    function told() {
-        if (root.of != root.last-of) {
-            root.was = root.last-says;
-            root.was-ink = root.last-ink;
-            root.last-of = root.of;
-            root.times += 1;
-        }
-        root.last-says = root.says;
-        root.last-ink = root.ink;
-    }
-    init => {
-        root.last-of = root.of;
-        root.told();
-    }
-    changed says => {
-        root.told();
-    }
-    turns := Pulse {
-        seq: root.times;
-        duration: DeckView.motion ? 2 * Theme.settle : 0ms;
-    }
-
+    // (The words before go before these come.)
+    property <DeckTurn> turn: root.item.moves.turn;
     Line {
         x: 6px;
         width: parent.width - 12px;
         height: parent.height;
-        // (Till the change is seen, what it said.)
-        text: turns.v > 0.5 || root.of != root.last-of ? (root.of != root.last-of ? root.last-says : root.was) : root.says;
-        color: turns.v > 0.5 || root.of != root.last-of ? (root.of != root.last-of ? root.last-ink : root.was-ink) : root.ink;
-        opacity: turns.v > 0 ? abs(turns.v - 0.5) * 2 : 1;
+        text: I18n.upper(root.turn.left > 0 ? (root.turn.left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.turn.left)) : !root.turn.last ? @tr("Turn {}", root.turn.number) : root.turn.open ? @tr("Final turn") : root.turn.seconds > 0 ? @tr("Final turn: {}", root.turn.seconds) : @tr("Time up"));
+        color: root.turn.last && root.turn.left > 0 ? Theme.bad : Theme.text;
+        opacity: root.item.moves.lit > 0 ? abs(root.item.moves.lit - 0.5) * 2 : 1;
         size: root.height >= 26px ? 16px : 14px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;
@@ -2315,7 +2199,7 @@ component MicPiece inherits Rectangle {
     in property <DeckItem> item;
     Ground {
         background-now: root.item.held ? Theme.line : Theme.shade;
-        over: root.item.over;
+        hover: root.item.moves.hover;
     }
 
     MicSign {
@@ -2338,7 +2222,7 @@ component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
     Ground {
         background-now: root.item.down ? Theme.line : Theme.shade;
-        over: root.item.over;
+        hover: root.item.moves.hover;
     }
 
     // (A gear.)
@@ -2429,16 +2313,11 @@ export component SwitchPiece inherits Rectangle {
     }
 
     // (Lit as it switches.)
-    pulse := Pulse {
-        seq: root.item.picked;
-        duration: Theme.settle;
-    }
-
     SideCut {
         cut: 7px;
-        visible: pulse.v > 0;
+        visible: root.item.moves.lit > 0;
         background: Theme.p1.with-alpha(0.6);
-        opacity: pulse.v;
+        opacity: root.item.moves.lit;
     }
 }
 
@@ -2469,16 +2348,11 @@ component ChargedMovePiece inherits Rectangle {
     }
 
     // (Lit as it switches.)
-    pulse := Pulse {
-        seq: root.item.picked;
-        duration: Theme.settle;
-    }
-
     SideCut {
         cut: 7px;
-        visible: pulse.v > 0;
+        visible: root.item.moves.lit > 0;
         background: Theme.p1.with-alpha(0.6);
-        opacity: pulse.v;
+        opacity: root.item.moves.lit;
     }
 }
 
@@ -3088,17 +2962,7 @@ export component DeckPiece inherits Rectangle {
     property <bool> beside: root.kind == DeckKind.button || root.kind == DeckKind.form-tab || (root.kind == DeckKind.chip && root.item.beside);
     // (Custom, lower than any button is.)
     property <bool> tab: root.item.height < 30px;
-    // (The custom screen's pieces rise a little to the mouse or the focus, and go down as they are pressed. The hand's
-    // cards rise more, and a picked one stands up out of the hand.)
-    property <bool> card: root.kind == DeckKind.chip && !root.beside;
-    property <length> stands: root.card && root.item.picked > 0 && !root.item.lies ? 8px : 0px;
-    property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.switch && root.kind != DeckKind.charged-move);
-    // (A card pressed doesn't go down: it is on its way up, picked.)
-    property <length> lift: root.item.down && !root.card && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
-    animate lift {
-        duration: Theme.quick;
-        easing: ease-out;
-    }
+    property <length> lift: root.item.moves.lift * 1px;
     x: root.item.x + root.after + root.item.dx;
     y: root.item.y + root.lift + root.item.dy;
     // (The word for a Program Advance goes as it came.)
@@ -3182,7 +3046,7 @@ export component DeckLayer inherits Rectangle {
     in property <bool> warns;
     // The deck: the window's own, unless it is said.
     in property <[DeckItem]> items: DeckView.items;
-    in property <bool> paused: DeckView.paused;
+    in property <float> dark: DeckView.dark;
     in property <[StackIcon]> stack: DeckView.stack;
     in property <BandsShown> bands: DeckView.bands;
     in property <DimmingShown> dimming: DeckView.dimming;
@@ -3196,10 +3060,7 @@ export component DeckLayer inherits Rectangle {
         height: root.picture-height;
         background: Theme.inset;
         visible: root.darkens;
-        opacity: root.paused ? 0.5 : 0;
-        animate opacity {
-            duration: Theme.settle;
-        }
+        opacity: 0.5 * root.dark;
     }
 
     // The chips picked so far, over the navi as the fight stacks them, where the picture has them.
@@ -3209,10 +3070,7 @@ export component DeckLayer inherits Rectangle {
         width: 0;
         height: 0;
         // (They go with the dark.)
-        opacity: root.paused ? 1 : 0;
-        animate opacity {
-            duration: Theme.settle;
-        }
+        opacity: root.dark;
         for one in root.stack: Image {
             // (On the display's pixels, as the picture draws a piece between its own.)
             x: round(one.x * root.unit / 1phx) * 1phx;
@@ -3310,7 +3168,7 @@ export component DeckPicture inherits Window {
         frame-y: root.frame-y;
         unit: root.unit;
         items: OtherDeck.items;
-        paused: OtherDeck.paused;
+        dark: OtherDeck.dark;
         stack: OtherDeck.stack;
         bands: OtherDeck.bands;
         dimming: OtherDeck.dimming;

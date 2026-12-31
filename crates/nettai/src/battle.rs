@@ -44,6 +44,7 @@ pub(crate) mod deck;
 mod dimming;
 pub(crate) mod halves;
 mod hold;
+mod motion;
 pub(crate) mod link;
 pub(crate) mod party;
 pub(crate) mod pictured;
@@ -58,8 +59,18 @@ pub(crate) struct Watched<'a> {
     /// Where the field starts, from the deck's top.
     field: f32,
     motion: bool,
-    now: Instant,
+    /// The battle's time ([`time_of_deck`]).
+    now: Duration,
 }
+
+/// The time a deck is shown at, `into` its battle. (From a second in: what a deck was before the first tick is long over.)
+pub(crate) fn time_of_deck(into: Duration) -> Duration {
+    Duration::from_secs(1) + into
+}
+
+/// The ticks a deck is made of before the one it is shown at, where it didn't follow the battle there
+/// (`Viewer::once_more`): longer than anything on it lasts that it isn't told anew each tick.
+pub(crate) const LEAD: u32 = 240;
 
 /// Tell `view` the deck in `room` of the battle side `side` of `of` watches; its party's as it is now, where that changed.
 /// `state` and `party`: what was kept of them. `corner`: the battle's own in the window.
@@ -150,6 +161,8 @@ pub enum BattleEvent {
 /// The battle on screen.
 pub struct Battle {
     pub stage: Stage,
+    /// When it was made, which its deck's time is from.
+    made: Instant,
     pub owner: ScreenId,
     pub kind: BattleKind,
     pub game: String,
@@ -438,7 +451,7 @@ impl Shell {
         shell.set_connection_shown(false);
         shell.set_connection_open(false);
         self.keys.pressed.clear();
-        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
+        self.battle = Some(Battle { stage, made: Instant::now(), owner: start.owner, kind: start.kind, game: start.game, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
         Some((start.owner, BattleEvent::Started))
     }
 
@@ -717,7 +730,7 @@ impl Shell {
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);
-                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: Some(&self.bindings), party: shell.get_party(), result_follows: b.kind == BattleKind::Online, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
+                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: Some(&self.bindings), party: shell.get_party(), result_follows: b.kind == BattleKind::Online, held: self.touch.held(), now: time_of_deck(now.saturating_duration_since(b.made)), motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
                 b.deck.show(&deck, &mut b.stage.player, room, &mut self.touch, (deck.get_x(), deck.get_y()), made);
             }
             _ => b.deck.hide(&deck, &mut self.touch),
@@ -848,7 +861,7 @@ impl Shell {
     /// Tell the window the other console's deck in `room`, as [`Shell::show_watched`] does the shown one's: in its small
     /// picture `inset` units wide, or beside the shown one's in the window (`None`).
     #[allow(clippy::too_many_arguments)]
-    pub fn show_watched_other(&self, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, kit: &crate::builds::Kit, room: nettai_frontend::deck::Room, inset: Option<f32>, now: Instant) {
+    pub fn show_watched_other(&self, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, kit: &crate::builds::Kit, room: nettai_frontend::deck::Room, inset: Option<f32>, now: Duration) {
         let ui = self.ui();
         let small = inset.map_or(1.0, |width| width / room.width);
         let field = match inset {
@@ -861,7 +874,7 @@ impl Shell {
     }
 
     /// How a deck of a battle watched is shown in the window at `now`, its field from `field` down.
-    fn watched<'a>(&self, kit: &'a crate::builds::Kit, graphics: &'a nettai_frontend::game::Graphics, field: f32, now: Instant) -> Watched<'a> {
+    fn watched<'a>(&self, kit: &'a crate::builds::Kit, graphics: &'a nettai_frontend::game::Graphics, field: f32, now: Duration) -> Watched<'a> {
         Watched { kit, graphics, lang: self.i18n.code, redrawn: self.redrawn_chips(), field, motion: self.ui().global::<nettai_ui::Theme>().get_motion(), now }
     }
 
@@ -873,7 +886,7 @@ impl Shell {
 
     /// Tell the window the deck of a battle watched, in `room`, at `now`. `state` and `party`: what was kept of it.
     #[allow(clippy::too_many_arguments)]
-    pub fn show_watched(&mut self, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, kit: &crate::builds::Kit, room: nettai_frontend::deck::Room, now: Instant) {
+    pub fn show_watched(&mut self, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, kit: &crate::builds::Kit, room: nettai_frontend::deck::Room, now: Duration) {
         let ui = self.ui();
         let (view, shell) = (ui.global::<nettai_ui::DeckView>(), ui.global::<nettai_ui::Shell>());
         let graphics = kit.ready.graphics(self.i18n.code);
@@ -889,7 +902,6 @@ impl Shell {
         let view = ui.global::<nettai_ui::DeckView>();
         if view.get_shown() {
             state.hide(&view, &mut Default::default());
-            view.set_clocked(false);
             ui.global::<nettai_ui::Shell>().set_party(Default::default());
         }
     }
@@ -1078,7 +1090,7 @@ mod tests {
         let m = short_set::of(&content, "exe6", 7);
         let driver = LivePlayer::new(Set::of(&content, &m, 7));
         let player = Player::with(graphics(&content, 0x7FFF).renderer(Enhancements::NONE, None), None, None, Box::new(driver));
-        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() };
+        let mut b = Battle { stage: Stage::new(player), made: Instant::now(), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() };
         let play_out = |b: &mut Battle| {
             while {
                 let input = short_set::shooter(b.stage.player.battle(), 0, b.stage.player.ticks() as u32);
@@ -1377,7 +1389,7 @@ mod tests {
         nettai_frontend::testing::scrolling_background(&mut graphics);
         let audio = nettai_frontend::testing::audio(content);
         let player = Player::with(graphics.renderer(Enhancements::NONE, None), None, Some(audio), Box::new(driver));
-        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() }
+        Battle { stage: Stage::new(player), made: Instant::now(), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() }
     }
 
     /// A practice session of Practice's own, as the editor's PRACTICE starts one: the menu open before the battle's
