@@ -28,18 +28,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 // (What the tabs to come will call isn't called yet.)
-#[allow(dead_code)]
 pub mod auto;
-#[allow(dead_code)]
 pub mod cards;
 /// A player as every large picture of them has them.
 pub mod cast;
-#[allow(dead_code)]
 pub mod edit;
-#[allow(dead_code)]
 pub mod grid;
 pub mod import;
-#[allow(dead_code)]
 pub mod order;
 pub mod overview;
 pub mod party;
@@ -203,7 +198,6 @@ pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
 
 /// What module `name` of `game`'s rules returned as the content loaded, as data (a function in it left out,
 /// nothing called): the boards a grid draws, the lists the auto battle data are laid out in.
-#[allow(dead_code)] // (The tabs to come read them.)
 pub fn module_data(content: &Content, game: &str, name: &str) -> Option<nettai_content_api::Data> {
     nettai_battle::behavior::content_module_data(content, &format!("{game}:{name}"))?.ok()
 }

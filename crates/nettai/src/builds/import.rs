@@ -135,29 +135,6 @@ pub fn side_of_save(compat: &Compat, content: &Content, builds: &Builds, file: &
     Ok(Imported { side, taken })
 }
 
-/// The auto battle data of the save in `file` alone, as `side`'s (its other facts kept).
-#[allow(dead_code)] // (The auto battle tab's, which isn't built yet.)
-pub fn auto_battle_of_save(compat: &Compat, content: &Content, builds: &Builds, file: &[u8], side: &mut Side) -> Result<(), Refused> {
-    let game = builds.game();
-    let said = match compat {
-        Compat::Exe5(compat) if game == exe5_compat::ROOT => exe5_compat::import::auto_battle_of_save(compat, content, game, file, side),
-        _ => Err(format!("{game}'s saves keep no auto battle data")),
-    };
-    match said {
-        Ok(notes) => {
-            for note in notes {
-                crate::errors::log(&format!("importing a save's auto battle data of {game}"), &note);
-            }
-            builds.as_built(content, side);
-            Ok(())
-        }
-        Err(why) => {
-            crate::errors::log(&format!("importing a save's auto battle data of {game}"), &why);
-            Err(Refused::NotThisGames)
-        }
-    }
-}
-
 /// The number patch card `id` (its key in the game's cards) is printed with and a save holds, as the game's compat
 /// tables state it (`compat`, its content's patch_cards.toml): what a screen shows as the card's number. None: a
 /// game whose compat states no such card.

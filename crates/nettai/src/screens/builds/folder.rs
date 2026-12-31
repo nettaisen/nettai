@@ -519,7 +519,7 @@ impl Folder {
         let before = draft.side().folder(&content);
         let empty = before.chips.iter().position(|c| c.is_none());
         let refusal = self.refusal(shell, draft, chip.id).or_else(|| empty.is_none().then(|| ui.global::<nettai_ui::BuildWords>().invoke_folder_full().to_string()));
-        let after = empty.and_then(|i| edit::folder_after(&content, &before, FolderEdit::Put(i, chip.id, chip.code)));
+        let after = empty.and_then(|i| edit::folder_after(&before, FolderEdit::Put(i, chip.id, chip.code)));
         if let (None, Some(after)) = (&refusal, after) {
             // (It goes after the others, wherever the empty entry was.)
             let mut lines = gathered(&before);
@@ -637,7 +637,7 @@ impl Folder {
             return shell.sound.play(Cue::Refused);
         }
         let entry = now.unwrap_or(line.slots[0]);
-        let Some(after) = edit::folder_after(&content, &folder, FolderEdit::Regular(entry)) else { return shell.sound.play(Cue::Refused) };
+        let Some(after) = edit::folder_after(&folder, FolderEdit::Regular(entry)) else { return shell.sound.play(Cue::Refused) };
         self.mark(shell, draft, after, |w| matches!(w, Wrong::RegularMemory { .. } | Wrong::RegularEntry | Wrong::TagRegular));
     }
 

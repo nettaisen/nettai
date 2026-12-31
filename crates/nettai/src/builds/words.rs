@@ -226,17 +226,6 @@ pub fn problems(shell: &crate::shell::Shell, game: &str, ready: &std::rc::Rc<cra
     Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) }.summary(problems).unwrap_or_default()
 }
 
-/// A kind alone said, where the problem's fact isn't at hand: a kind that is about a part of the build has its
-/// general sentence ("Something isn't chosen"). Ask [`problems`] where there is a `Problem`.
-#[allow(dead_code)] // (Kept for a screen that has only a kind: Play's lobby was told of it.)
-pub fn wrong(shell: &crate::shell::Shell, game: &str, ready: &std::rc::Rc<crate::games::Ready>, wrong: &Wrong) -> String {
-    let Some(kit) = crate::builds::kit_of(game, ready) else { return String::new() };
-    let ui = shell.ui();
-    let graphics = ready.graphics(shell.i18n.code);
-    let names = Names::of(ready.content(), &graphics);
-    Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) }.wrong(wrong)
-}
-
 /// `problems` (a build's of `kit`'s game, as a list checked it: `shelf::Shelved::problems`) as [`Words::summary`] says
 /// them, in the language shown: the reason of `UserError::BuildUnusable` ("This build can't be used: 2 Giga chips,
 /// limit 1 · +1 more."), for a screen that starts a match with a build. None: nothing is wrong with it.

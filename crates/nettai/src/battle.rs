@@ -25,7 +25,6 @@ use crate::nav::Key;
 use crate::screens::ScreenId;
 use crate::shell::Shell;
 use crate::stage::{self, Stage, Surface};
-use nettai_battle::BattleResult;
 use nettai_frontend::driver::{Driver, StopReason};
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_frontend::preload::{Part, Preload};
@@ -159,8 +158,8 @@ pub enum BattleEvent {
     Started,
     /// The replay asked for is ready to watch: its viewer, which is the owner's from here.
     Watching(Box<Viewer>),
-    /// The set is over: how it went for this player (none: nobody's).
-    Finished(#[allow(dead_code)] Option<BattleResult>),
+    /// The set is over.
+    Finished,
     /// It stopped without ending: why, as a player can be told it (`UserError::of_stop`). The detail is in
     /// the log.
     Stopped(StopReason),
@@ -777,12 +776,12 @@ impl Shell {
         if !b.over {
             if b.stage.player.finished() {
                 b.over = true;
-                event = Some(BattleEvent::Finished(b.stage.player.result()));
+                event = Some(BattleEvent::Finished);
             } else if let Some(why) = b.stage.player.stopped() {
                 let reason = b.stage.player.stop_reason().unwrap_or(StopReason::Internal);
                 crate::errors::log("the battle stopped", &format_args!("{reason:?}: {why}"));
                 b.over = true;
-                event = Some(if reason == StopReason::Finished { BattleEvent::Finished(b.stage.player.result()) } else { BattleEvent::Stopped(reason) });
+                event = Some(if reason == StopReason::Finished { BattleEvent::Finished } else { BattleEvent::Stopped(reason) });
             }
         }
         let owner = b.owner;
@@ -1058,26 +1057,6 @@ impl Shell {
         let room = (shell.get_picture_room_x() * factor, shell.get_picture_room_y() * factor);
         shell.set_picture_x(((room.0 + (width - size.0) / 2.0).round() - room.0) / factor);
         shell.set_picture_y(((room.1 + (height - size.1) / 2.0).round() - room.1) / factor);
-    }
-
-    /// A recorder of an offline set to a new file in the replays folder, this player on `side`, both players'
-    /// names by side. None if the file can't be made (why is in the log). (An online match is recorded from
-    /// its agreement: the library's `Recorder::of_agreement`.)
-    #[allow(dead_code)]
-    pub fn recorder(&self, content: &std::sync::Arc<nettai_battle::Content>, m: &nettai_match::Match, seed: u32, game: &str, side: u8, names: [String; 2]) -> Option<Recorder> {
-        use nettai_frontend::replay::Info;
-        let dir = crate::paths::replays();
-        let made = (|| -> Result<Recorder, String> {
-            nettai_files::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            let when = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            let stamp = chrono::DateTime::from_timestamp(when as i64, 0).map(|t| t.with_timezone(&chrono::Local).format("%Y%m%d-%H%M%S").to_string()).unwrap_or_default();
-            let path = dir.join(format!("{stamp}-{game}.{}", nettai_frontend::replay::EXTENSION));
-            let file = nettai_files::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let info = Info { when, names, ..Info::of(nettai_frontend::replay::MatchKind::Offline, side) };
-            let m = nettai_match::Match { seed: Some(seed), ..m.clone() };
-            Recorder::new(Box::new(std::io::BufWriter::new(file)), content, &m, &info)
-        })();
-        made.map_err(|why| crate::errors::log("making a replay's file", &why)).ok()
     }
 }
 

@@ -121,8 +121,8 @@ impl Build {
     }
 
     /// Whether fact `field` is kept aside.
-    #[allow(dead_code)] // (The tabs to come show what they keep.)
-    pub fn keeps_aside(&self, content: &Content, field: &str) -> bool {
+    #[cfg(test)]
+    fn keeps_aside(&self, content: &Content, field: &str) -> bool {
         !self.aside.is_default(content, field)
     }
 

@@ -1,11 +1,11 @@
 //! A build's edits, each through the facts' own writer (`nettai_match`): an edit a fact doesn't take changes
-//! nothing. The folder's ([`folder`]: a chip put in an entry or taken out, the Regular chip, the tag chips),
+//! nothing. The folder's ([`folder`]: a chip put in an entry or taken out, the Regular chip),
 //! and a list of definitions' ([`list`]: the patch cards', each a record of its card and the variant chosen for it,
 //! [`variant`]).
 //!
 //! What a build's forms, its navi and its choices set is nettai-match's (`build::Builds`), not an edit here.
 
-use nettai_battle::content::{ChipCode, Content, PlayerFact};
+use nettai_battle::content::{ChipCode, Content};
 use nettai_battle::custom::FolderChip;
 use nettai_battle::rules::Fact;
 use nettai_content_api::{ChipHandle, FieldType, Registry};
@@ -41,17 +41,6 @@ pub enum ListEdit {
     Move(usize, usize),
     /// Every entry taken out (the Patch cards tab's CLEAR).
     Clear,
-}
-
-/// Where the entry at `i` is after the one at `from` is moved to `to`, those between shifting one toward where it
-/// was.
-pub fn moved(i: usize, from: usize, to: usize) -> usize {
-    match i {
-        _ if i == from => to,
-        _ if from < i && i <= to => i - 1,
-        _ if to <= i && i < from => i + 1,
-        _ => i,
-    }
 }
 
 /// An element of a list of type `ty` that names definition `h`: the definition, or of a list of records the record
@@ -127,16 +116,11 @@ pub enum FolderEdit {
     Clear(usize),
     /// The entry made the Regular chip, or no longer.
     Regular(usize),
-    /// The entry made a tag chip (its pair the next one tagged), or no longer.
-    Tag(usize),
-    /// The entry moved to another, those between shifting one toward where it was: the Regular and tag marks go
-    /// with their chips.
-    Move(usize, usize),
 }
 
 /// The folder `edit` makes of `f`; none: it changes nothing (an entry past the folder, a mark on an empty
-/// entry, a tag in a game whose folders have none).
-pub fn folder_after(content: &Content, f: &nettai_match::Folder, edit: FolderEdit) -> Option<nettai_match::Folder> {
+/// entry).
+pub fn folder_after(f: &nettai_match::Folder, edit: FolderEdit) -> Option<nettai_match::Folder> {
     let mut f = *f;
     let before = f;
     match edit {
@@ -154,27 +138,6 @@ pub fn folder_after(content: &Content, f: &nettai_match::Folder, edit: FolderEdi
         FolderEdit::Regular(i) if f.has(i as u8) => {
             let i = i as u8;
             f.regular = if f.regular == Some(i) { None } else { Some(i) };
-        }
-        FolderEdit::Tag(i) if f.has(i as u8) && content.defs.fact_field(PlayerFact::TagChips).is_some() => {
-            let i = i as u8;
-            f.tags = match f.tags {
-                Some((a, b)) if a == i || b == i => None,
-                // (A tag chip waiting for its pair is tagged with itself.)
-                Some((a, b)) if a == b => Some((a.min(i), a.max(i))),
-                _ => Some((i, i)),
-            };
-        }
-        FolderEdit::Move(from, to) if from != to && from.max(to) < f.chips.len() => {
-            let chip = f.chips[from];
-            if from < to {
-                f.chips.copy_within(from + 1..=to, from);
-            } else {
-                f.chips.copy_within(to..from, to + 1);
-            }
-            f.chips[to] = chip;
-            let at = |i: u8| moved(i as usize, from, to) as u8;
-            f.regular = f.regular.map(at);
-            f.tags = f.tags.map(|(a, b)| (at(a).min(at(b)), at(a).max(at(b))));
         }
         _ => return None,
     }
@@ -204,7 +167,7 @@ pub fn folder_in_order(f: &nettai_match::Folder, order: &[usize]) -> Option<nett
 
 /// Apply `edit` to the side's folder: whether it changed.
 pub fn folder(content: &Content, side: &mut Side, edit: FolderEdit) -> bool {
-    folder_after(content, &side.folder(content), edit).is_some_and(|f| side.set_folder(content, &f).is_ok())
+    folder_after(&side.folder(content), edit).is_some_and(|f| side.set_folder(content, &f).is_ok())
 }
 
 /// The definitions of `registry` (of collection `of`) in `game`.
@@ -231,16 +194,8 @@ mod tests {
         assert!(folder(&six, side, FolderEdit::Put(0, cannon, a)) && folder(&six, side, FolderEdit::Put(1, cannon, a)));
         assert!(!folder(&six, side, FolderEdit::Regular(2)), "an empty entry");
         assert!(folder(&six, side, FolderEdit::Regular(1)));
-        assert!(folder(&six, side, FolderEdit::Tag(0)) && folder(&six, side, FolderEdit::Tag(1)));
-        assert_eq!((side.folder(&six).regular, side.folder(&six).tags), (Some(1), Some((0, 1))));
-        // (Moved, the marks go with their chips.)
-        assert!(folder(&six, side, FolderEdit::Move(0, 3)));
-        assert_eq!((side.folder(&six).chips[3].is_some(), side.folder(&six).chips[0].is_some()), (true, true));
-        assert_eq!((side.folder(&six).regular, side.folder(&six).tags), (Some(0), Some((0, 3))));
-        assert!(folder(&six, side, FolderEdit::Move(3, 0)) && !folder(&six, side, FolderEdit::Move(2, 2)));
-        assert_eq!((side.folder(&six).regular, side.folder(&six).tags), (Some(1), Some((0, 1))));
-        // (So they do in another order; one that leaves an entry out is none.)
-        let before = side.folder(&six);
+        // (In another order, the marks go with their chips; one that leaves an entry out is none.)
+        let before = nettai_match::Folder { tags: Some((0, 1)), ..side.folder(&six) };
         let mut order: Vec<usize> = (0..before.chips.len()).collect();
         assert!(folder_in_order(&before, &order).is_none() && folder_in_order(&before, &order[1..]).is_none());
         order.swap(1, 5);

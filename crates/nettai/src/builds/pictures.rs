@@ -292,7 +292,6 @@ fn kept<K: std::hash::Hash + Eq>(map: &RefCell<HashMap<K, slint::Image>>, key: K
 }
 
 // (The form's own face is the tabs' to come: the NaviCust's and the cards' lists show none yet.)
-#[allow(dead_code)]
 impl Pictures {
     pub fn new(ready: Rc<Ready>) -> Pictures {
         let graphics = Arc::new(ready.loaded.graphics.game_graphics());

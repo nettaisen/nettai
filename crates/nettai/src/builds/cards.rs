@@ -24,8 +24,6 @@ use nettai_match::facts::Stated;
 
 /// The strings' text table of the lines.
 pub const TABLE: &str = "patch_card_effects";
-/// The strings' text table of the groups' names, by the effects' `group`.
-pub const GROUPS: &str = "patch_card_groups";
 /// The entries' data field that lists their effects.
 pub const FIELD: &str = "effects";
 /// The effects' field that names the one variant (a version) whose card has the effect.
@@ -117,12 +115,6 @@ pub fn named_by<'a>(kit: &'a crate::builds::Kit) -> impl Fn(&str, &Data) -> Opti
             _ => None,
         }
     }
-}
-
-/// A number field of an entry's data (a card's `mb`), if it has one.
-pub fn number(names: &Names, h: EntryHandle, field: &str) -> Option<i64> {
-    let c = names.content;
-    c.defs.definitions.get(Registry::Entry, &c.defs.entry(h).key).and_then(|d| d.spec.field(field).int())
 }
 
 /// The lines of entry `h`'s effects (its data's `effects`) as text table `table` words them, each effect's line and

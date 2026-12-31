@@ -17,7 +17,6 @@
 
 use nettai_ui::Control;
 use super::{SETTLE, Step, Tour, compare, write};
-use crate::errors::UserError;
 use crate::input::{Action, KeyPress};
 use crate::nav::{Key, Rect};
 use crate::screens::ScreenId;

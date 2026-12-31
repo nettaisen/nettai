@@ -140,13 +140,6 @@ pub fn read(content: &Arc<Content>, module: Option<&Data>) -> Option<GridData> {
     Some(data)
 }
 
-/// A board's size as it shows: its cells' columns by rows (`5x4`).
-pub fn size(board: &[Vec<u8>]) -> String {
-    let rows = board.iter().filter(|r| r.contains(&b'o')).count();
-    let columns = (0..board.first().map_or(0, Vec::len)).filter(|&x| board.iter().any(|r| r[x] == b'o')).count();
-    format!("{columns}x{rows}")
-}
-
 /// A piece placed: which, its center, its turns, its color (by name),
 /// whether it is compressed; and its record as read, for the fields the
 /// grid doesn't name.
@@ -323,15 +316,11 @@ pub enum Edit {
     Turn(bool),
     /// The piece in hand compressed, or not.
     Compress,
-    /// The placed piece at this place turned where it is.
-    TurnAt(usize),
     /// The piece in hand dropped; the placed one at this place taken off.
     Drop,
     Remove(usize),
     /// Every placed piece taken off, and the piece in hand dropped (the NaviCust tab's CLEAR).
     Clear,
-    /// The board, by its place among the boards.
-    Board(usize),
 }
 
 /// Apply `edit` to the side's pieces, `held` the piece in hand: whether
@@ -403,10 +392,6 @@ pub fn edit(d: &GridData, c: &Content, side: &mut Side, held: &mut Option<Held>,
             }
             return false;
         }
-        Edit::TurnAt(i) => {
-            let Some(p) = parts.get_mut(i) else { return false };
-            p.rotation = (p.rotation + 1) % 4;
-        }
         Edit::Drop => {
             *held = None;
             return false;
@@ -423,12 +408,6 @@ pub fn edit(d: &GridData, c: &Content, side: &mut Side, held: &mut Option<Held>,
                 return false;
             }
             parts.clear();
-        }
-        Edit::Board(b) => {
-            if !d.sized || b >= d.boards.len() || board_index(c, side) == Some(b) {
-                return false;
-            }
-            return side.set_fact(c, SIZE_FIELD, &[Fact::Value(nettai_content_api::Value::Int(b as i64))]).is_ok();
         }
     }
     set_placed(c, side, &parts)
@@ -448,6 +427,13 @@ pub fn set_placed(c: &Content, side: &mut Side, parts: &[Placed]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A board's size: its cells' columns by rows (`5x4`).
+    fn size(board: &[Vec<u8>]) -> String {
+        let rows = board.iter().filter(|r| r.contains(&b'o')).count();
+        let columns = (0..board.first().map_or(0, Vec::len)).filter(|&x| board.iter().any(|r| r[x] == b'o')).count();
+        format!("{columns}x{rows}")
+    }
 
     pub fn read_game(content: &Arc<Content>, game: &str) -> Option<GridData> {
         read(content, crate::builds::module_data(content, game, MODULE).as_ref())
@@ -498,8 +484,6 @@ mod tests {
         assert!(go(side, &mut held, Edit::PutBack));
         let back = placed(&content, side);
         assert_eq!((back[0].piece, back[0].x, back[0].y), (first.piece, first.x, first.y));
-        assert!(go(side, &mut held, Edit::TurnAt(1)));
-        assert_eq!(placed(&content, side)[1].rotation, 1);
         assert!(go(side, &mut held, Edit::Remove(1)));
         assert_eq!(placed(&content, side).len(), 1);
         // A piece picked off the board and put down again keeps its place
@@ -509,9 +493,8 @@ mod tests {
         assert!(go(side, &mut held, Edit::PickUp(0, 2, 3)));
         assert!(go(side, &mut held, Edit::Place(2, 2)));
         assert_eq!(placed(&content, side)[0].piece, piece("super_armor"));
-        assert!(go(side, &mut held, Edit::Board(1)) && !go(side, &mut held, Edit::Board(1)));
-        assert_eq!(board_index(&content, side), Some(1));
-        assert!(go(side, &mut held, Edit::Board(2)));
+        side.set_fact(&content, SIZE_FIELD, &[Fact::Value(nettai_content_api::Value::Int(2))]).unwrap();
+        assert_eq!(board_index(&content, side), Some(2));
         assert_eq!(nettai_match::check_match(&content, &m), Vec::<String>::new());
         // Cleared: every piece off the board at once, the one in hand dropped, the board kept.
         let side = &mut m.sides[0];

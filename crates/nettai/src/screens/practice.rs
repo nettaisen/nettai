@@ -1676,7 +1676,7 @@ impl Screen for Practice {
             // Practice has no end: a battle that ends is followed by another, a single battle of its own on a seed
             // of its own (its folders shuffled anew, a Random arena or background picked anew; the screenshot
             // pass's the next seed on, so it is the same each time).
-            BattleEvent::Finished(_) => match shell.practice.session.take() {
+            BattleEvent::Finished => match shell.practice.session.take() {
                 Some(mut session) => {
                     session.seed = if shell.still { session.seed.wrapping_add(1) } else { clock_seed() };
                     restart_set(shell, &mut session);

@@ -1944,7 +1944,7 @@ line needs the content to name each navi's.
 | A version's tag, in the version's own color (a new build's starting group's; a build has none) | `VersionTag`, drawn by a `Pill` | `Kit::version_tags` |
 | The build overview | `BuildPoster { build: <BuildSheet>; }`; two players', `BuildPair` | `builds::overview::sheet(shell, kit, label, name, side)`; two players', `builds::posters::Posters::show` |
 | A game's builds for a list | `BuildRow { build: <BuildEntry>; nav: "builds"; nav-index: at; }` under a `ListView` of 52-tall rows (the row holds its own touch) | `builds::shelf::load(shell, kit)` (`Shelved`: the file, the build, whether it is ready, its row) |
-| What is wrong with a build, in the player's words | the catalog's `BuildWords` | `builds::words::Words::problem(&Problem)`: the kind's sentence with its numbers and names, about the part of the build its fact is (`words::wrong(.., &Wrong)` for a kind alone: the general sentence). `words::summary(shell, kit, problems)` words a build's problems as one line, the first and " · +n more" (`Words::summary`, design §2.66), for `UserError::BuildUnusable`; `words::problems(shell, game, ready, &[Problem])` the same for the lobby's line. `builds::words::Words` (`problem`, `summary`, `refusal`, `status`) where many are worded at once |
+| What is wrong with a build, in the player's words | the catalog's `BuildWords` | `builds::words::Words::problem(&Problem)`: the kind's sentence with its numbers and names, about the part of the build its fact is. `words::summary(shell, kit, problems)` words a build's problems as one line, the first and " · +n more" (`Words::summary`, design §2.66), for `UserError::BuildUnusable`; `words::problems(shell, game, ready, &[Problem])` the same for the lobby's line. `builds::words::Words` (`problem`, `summary`, `refusal`, `status`) where many are worded at once |
 
 **A problem's sentence** has no full stop and is whole by itself: "2 Giga chips, limit 1", "Mixes Gregar and
 Falzar" (the versions alone: every thing of them the build holds is marked), "The Regular chip's slot is empty". It stands alone on a line of its own (the folder editor's strip) and
@@ -2362,7 +2362,7 @@ a move; a patch card with the focus left in the library, as after a click).
   `Registry::row_at`), as they are laid out still, the shifting being the rows' insides alone, and says so in
   `Drag.to` (and `Drag.swap`). Let go, `Nav.choose("drag-drop", from, at)` makes the edit.
 - *The folder:* an entry to another entry, those between shifting toward where it was, its Regular and tag marks
-  going with their chips (`FolderEdit::Move`, `edit::moved`); it is then the marked entry.
+  going with their chips (`edit::folder_in_order`); it is then the marked entry.
 - *The patch cards:* a card to another place in the list, by the edit `[` and `]` make (`ListEdit::Move(from, to)`,
   which the keys make a place up or down); past the last card, it is the last. An EXE4 slot's card goes back to its
   own slot (each card's, which the editor already holds to), or onto the library, below.

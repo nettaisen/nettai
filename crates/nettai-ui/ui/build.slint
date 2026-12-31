@@ -203,9 +203,6 @@ export global BuildWords {
     public pure function attack(n: int) -> string {
         return @tr("{} attack", n);
     }
-    public pure function in-folder(n: int) -> string {
-        return @tr("{} in folder", n);
-    }
     // ---- A card with variants (Bass-Cross MegaMan's, each version's: docs/design/versions.md §2.1), its variant's
     // name after its own.
     public pure function card-variant(card: string, variant: string) -> string {

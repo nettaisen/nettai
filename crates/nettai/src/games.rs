@@ -1014,7 +1014,6 @@ pub struct Names<'a> {
 }
 
 // (The screens that show chips, forms and cards aren't built yet: what they will call isn't called.)
-#[allow(dead_code)]
 impl<'a> Names<'a> {
     /// The names of `content` in `graphics`'s language.
     pub fn of(content: &'a Content, graphics: &'a Graphics) -> Names<'a> {
@@ -1125,12 +1124,6 @@ impl<'a> Names<'a> {
         self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
     }
 
-    /// A background's name as a list shows it, any game's (the background pool's): its game's name and its own,
-    /// its area's as that game's menus name it ("BN4 ACDC Area": `crate::backgrounds::name`).
-    pub fn background(&self, background: nettai_battle::content::BackgroundId) -> String {
-        self.content.background_of(background).map(|(game, name)| crate::backgrounds::name(game, name)).unwrap_or_default()
-    }
-
     /// An entry of one of the game's collections (a card, a program), its whole name found as a navi's is.
     pub fn entry(&self, entry: nettai_content_api::EntryHandle) -> String {
         let d = self.content.defs.entry(entry);
@@ -1164,7 +1157,6 @@ impl<'a> Names<'a> {
     }
 }
 
-#[allow(dead_code)]
 /// A description's lines as one: a space where a break falls between two
 /// Latin letters (`MegaBstr\nAttck +1`), none between others (Japanese
 /// lines run on: `ロックバスターの\n攻撃力が1アップ!`).

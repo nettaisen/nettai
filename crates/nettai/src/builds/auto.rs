@@ -13,7 +13,7 @@
 //! A build in the app states only the places, each a chip (or a program
 //! advance), a 0 or empty: its records are the rules' default, nothing
 //! learned (the game's builds data's `at_defaults`: `nettai_match::build`),
-//! so no place points at one ([`drop_patterns`]).
+//! so no place points at one.
 
 use nettai_battle::Content;
 use nettai_battle::content::ChipClass;
@@ -126,11 +126,6 @@ impl Layout {
 /// List `list`'s name, as the game's strings have it (its id where they have none).
 pub fn list_name(names: &crate::games::Names, list: &List) -> String {
     names.text(LISTS_TABLE, &list.name).unwrap_or_else(|| list.name.clone())
-}
-
-/// Whether setup field `name` is one of the data's (this view shows them).
-pub fn owns(layout: Option<&Layout>, name: &str) -> bool {
-    layout.is_some() && matches!(name, PLACES_FIELD | RECORDS_FIELD)
 }
 
 /// One of the 42 places: empty, a 0 (no chip, and no empty place either),
@@ -302,7 +297,6 @@ pub enum Edit {
     /// A chip (or a program advance) into a place.
     Put(usize, ChipHandle),
     Empty(usize),
-    Zero(usize),
     /// Every place emptied.
     Clear,
     /// What a place holds moved to another, the places between shifting one toward where it was (within one list).
@@ -319,7 +313,6 @@ pub fn update(content: &Content, side: &mut Side, edit: Edit) -> bool {
     match edit {
         Edit::Put(i, chip) if i < PLACES => places[i] = Entry::Chip(chip),
         Edit::Empty(i) if i < PLACES => places[i] = Entry::Empty,
-        Edit::Zero(i) if i < PLACES => places[i] = Entry::Zero,
         Edit::Clear => *places = [Entry::Empty; PLACES],
         Edit::Move(from, to) if from < to && to < PLACES => places[from..=to].rotate_left(1),
         Edit::Move(from, to) if to < from && from < PLACES => places[to..=from].rotate_right(1),
@@ -327,23 +320,6 @@ pub fn update(content: &Content, side: &mut Side, edit: Edit) -> bool {
         _ => return false,
     }
     data.places != before && data.write(content, side).is_ok()
-}
-
-/// Empty the side's places that point at a pattern record (whose records
-/// are the rules' default: nothing learned): whether any did.
-pub fn drop_patterns(content: &Content, side: &mut Side) -> bool {
-    if !nettai_match::facts::takes(content, PLACES_FIELD) {
-        return false;
-    }
-    let mut data = AutoBattle::of_side(content, side);
-    let mut dropped = false;
-    for p in &mut data.places {
-        if matches!(p, Entry::Pattern(_)) {
-            *p = Entry::Empty;
-            dropped = true;
-        }
-    }
-    dropped && data.write(content, side).is_ok()
 }
 
 /// The chips a list held to chips of `class` is offered: every chip of
@@ -404,8 +380,6 @@ mod tests {
         assert!(update(&content, side, Edit::Put(3, sword)) && update(&content, side, Edit::Put(4, cannon)));
         assert!(!update(&content, side, Edit::Put(4, cannon)));
         assert_eq!(AutoBattle::of_side(&content, side).places[3..5], [Entry::Chip(sword), Entry::Chip(cannon)]);
-        assert!(update(&content, side, Edit::Zero(3)));
-        assert_eq!(AutoBattle::of_side(&content, side).places[3], Entry::Zero);
         assert!(update(&content, side, Edit::Empty(3)));
         // Moved down two, the places between shifting up; traded with another.
         assert!(update(&content, side, Edit::Put(3, sword)) && update(&content, side, Edit::Move(3, 5)));
@@ -414,12 +388,6 @@ mod tests {
         assert_eq!(AutoBattle::of_side(&content, side).places[3..6], [Entry::Chip(sword), Entry::Empty, Entry::Chip(cannon)]);
         assert!(update(&content, side, Edit::Move(5, 4)) && update(&content, side, Edit::Empty(3)));
         assert_eq!(AutoBattle::of_side(&content, side).places[3..6], [Entry::Empty, Entry::Chip(cannon), Entry::Empty]);
-        // A save's place that points at a pattern: dropped.
-        let mut data = AutoBattle::of_side(&content, side);
-        data.places[33] = Entry::Pattern(1);
-        data.write(&content, side).unwrap();
-        assert!(drop_patterns(&content, side) && !drop_patterns(&content, side));
-        assert_eq!(AutoBattle::of_side(&content, side).places[33], Entry::Empty);
         assert!(update(&content, side, Edit::Clear));
         assert_eq!(AutoBattle::of_side(&content, side), AutoBattle::nothing_learned());
     }

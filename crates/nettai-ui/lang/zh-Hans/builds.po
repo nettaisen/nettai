@@ -411,9 +411,6 @@ msgstr "黑暗"
 msgid "{} attack"
 msgstr "攻击力 {}"
 
-msgid "{} in folder"
-msgstr "文件夹中 {} 枚"
-
 # ---- Why a chip can't go into the folder now: the end of its library row.
 
 # A card with variants: the card's name, then its variant's, a version's ("Bass-Cross MegaMan (Gregar)").

@@ -2258,7 +2258,7 @@ impl Screen for Play {
             // The match stopped with the link still up (the other player left it, or went silent): both are
             // back in the lobby, which says why.
             (BattleEvent::Stopped(reason), Stage::Match { .. }) => self.reopen(shell, UserError::of_stop(reason)),
-            (BattleEvent::Finished(_), Stage::Match { .. }) => self.reopen(shell, None),
+            (BattleEvent::Finished, Stage::Match { .. }) => self.reopen(shell, None),
             _ => {}
         }
     }
