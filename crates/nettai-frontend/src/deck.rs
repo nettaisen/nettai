@@ -530,7 +530,8 @@ impl Room {
                     rows: 1,
                     column: [column(77.0, 53.0), column(138.0, 53.0)],
                     alone: column(138.0, 114.0),
-                    ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
+                    // (A card's shape, larger: the field is over it.)
+                    ok: at(x + 1032.0, h - 191.0, 120.0, 167.0),
                     pad: at(x, h - 192.0, 168.0, 168.0),
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
