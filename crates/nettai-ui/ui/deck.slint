@@ -76,7 +76,7 @@ export struct DeckMoves {
     clear: float,
     // How far down from its place it is, in units (less than 0: up).
     lift: float,
-    // How far out it is of what it drops from; a telop, how much of its way in is left.
+    // How far out it is of what it drops from.
     comes: float,
     // Its HP, and what was just lost, going after it.
     hp: float,
@@ -1797,10 +1797,8 @@ component Telop inherits Rectangle {
     property <bool> theirs: root.item.on;
     // (From its side: by the art, which is gone there.)
     property <length> words: art.width > 0 ? art.width : 14px;
-    // (It sweeps in from its side of the window (its `dx`) as the dimming band does, its side's color streaming after it,
-    // lit white and then in that color, and a ring goes out from it. Another chip's comes over it as it did, the same
-    // chip's again too: its `value`.)
-    property <float> sweeps: root.item.moves.comes;
+    // (It comes a little way in from its side (its `dx`), lit white and then in its side's color, and a ring goes out from
+    // it. Another chip's comes over it as it did, the same chip's again too: its `value`.)
     property <float> comes: root.item.moves.lit;
     property <float> early: max(0, root.comes * 2 - 1);
     ring := Rectangle {
@@ -1813,15 +1811,6 @@ component Telop inherits Rectangle {
         opacity: root.comes;
         border-width: 4px;
         border-color: root.side;
-    }
-
-    Rectangle {
-        visible: root.sweeps > 0;
-        opacity: min(1, root.sweeps * 6);
-        x: root.theirs ? root.width : -self.width;
-        width: 480px;
-        height: root.height;
-        background: root.theirs ? @linear-gradient(90deg, root.side 0%, root.side.with-alpha(0) 100%) : @linear-gradient(270deg, root.side 0%, root.side.with-alpha(0) 100%);
     }
 
     SideCut {

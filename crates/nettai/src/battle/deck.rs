@@ -420,7 +420,7 @@ impl Glides {
 /// How far a counter hit's plate goes as it leaves, in units (`CounterHit` in deck.slint comes as far).
 const COUNTER_GOES: f32 = 160.0;
 
-/// How far a telop drifts on as it leaves, in units.
+/// How far a telop comes, and goes on as it leaves, in units.
 const TELOP_GOES: f32 = 56.0;
 
 /// How far a telop has come where its light is `lit`: over [`bands::SWEEP`], eased as what sweeps is.
@@ -428,13 +428,13 @@ fn swept(lit: f32) -> f32 {
     bands::eased(Duration::ZERO, bands::SWEEP, super::motion::SET_PIECE.mul_f32(1.0 - lit.clamp(0.0, 1.0)), true)
 }
 
-/// How far a telop at `at` is from its side's end of the window (`k`: whose it is), where it comes from.
-fn telop_way(k: u8, at: nettai_frontend::deck::Place, room: Room) -> f32 {
-    if k == 0 { -at.right() } else { room.width - at.x }
+/// How far, and which way, a telop comes from: its side's (`k`: whose it is). It goes as far on.
+fn telop_way(k: u8) -> f32 {
+    if k == 0 { -TELOP_GOES } else { TELOP_GOES }
 }
 
 /// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::LEAVE`], a telop
-/// a little on the way it came, and a counter hit over [`bands::SWEEP`], on toward who was hit.
+/// on the way it came ([`telop_way`]), and a counter hit over [`bands::SWEEP`], on toward who was hit.
 #[derive(Default)]
 struct Telops {
     up: [Option<(Item, Option<Duration>)>; 4],
@@ -470,15 +470,15 @@ impl Telops {
         }
     }
 
-    /// Has the telops of the window's `rows` come in from their sides (`way`: how far each has to) as the dimming band
-    /// does, by the light they come with; and the one that another comes over stays under it until that is there.
-    fn come(&mut self, rows: &mut [DeckItem], way: impl Fn(u8, &DeckItem) -> f32) {
+    /// Has the telops of the window's `rows` come in from their sides ([`telop_way`]) as the dimming band
+    /// does, fading in, by the light they come with; and the one that another comes over stays under it until that is there.
+    fn come(&mut self, rows: &mut [DeckItem]) {
         for k in 0..2 {
             let item = &mut rows[TELOPS + k as usize];
             if item.kind == DeckKind::Telop {
-                let left = 1.0 - swept(item.moves.lit);
-                item.dx += way(k, item) * left;
-                item.moves.comes = left;
+                let come = swept(item.moves.lit);
+                item.dx += telop_way(k) * (1.0 - come);
+                item.shows *= come;
             }
         }
         let item = Some(&rows[TELOPS + 1]).filter(|i| i.kind == DeckKind::Telop).cloned();
@@ -487,7 +487,7 @@ impl Telops {
         if item.as_ref().is_some_and(anew) && self.under.is_none() {
             self.under = self.was.take().filter(|was| was.dx == 0.0).map(|was| DeckItem { moves: Default::default(), ..was });
         }
-        self.under.take_if(|_| item.as_ref().is_none_or(|i| i.moves.comes == 0.0));
+        self.under.take_if(|_| item.as_ref().is_none_or(|i| i.dx == 0.0));
         if let Some(under) = &self.under {
             rows[UNDER] = under.clone();
         }
@@ -751,7 +751,7 @@ impl DeckState {
             .zip(moved)
             .map(|(i, moved)| match i.kind {
                 // (On the way it came.)
-                Kind::Telop(k) => (i, (if k == 1 { -TELOP_GOES } else { TELOP_GOES } * gone[k as usize], 0.0, 1.0 - gone[k as usize])),
+                Kind::Telop(k) => (i, (-telop_way(k) * gone[k as usize], 0.0, 1.0 - gone[k as usize])),
                 // (On the way it came: from who landed it to who was hit.)
                 Kind::CounterHit(who) => (i, (if who == 1 { -COUNTER_GOES } else { COUNTER_GOES } * gone[2], 0.0, 1.0 - gone[2])),
                 Kind::Advance => (i, (0.0, 0.0, 1.0 - gone[3])),
@@ -826,7 +826,7 @@ impl DeckState {
         let mut at = At { moving: false, ..at };
         self.motion.follow(&mut now, &mut at);
         self.moving = at.moving;
-        self.telops.come(&mut now, |k, item| telop_way(k, nettai_frontend::deck::Place::new(item.x, item.y, item.width, item.height), room));
+        self.telops.come(&mut now);
         for (row, item) in now.into_iter().enumerate() {
             match self.shown.row_data(row) {
                 Some(was) if was == item => {}
@@ -1501,34 +1501,32 @@ mod tests {
         assert_eq!([0, 60, 30, 60].map(&mut at), [1, 1, 1, 2]);
     }
 
-    /// A telop comes in from its side of the window, and what it comes over stays until it is there.
+    /// A telop comes in from its side, and what it comes over stays until it is there.
     #[test]
     fn a_telop_comes_from_its_side() {
-        let [mine, theirs] = [60.0, 920.0].map(|x| nettai_frontend::deck::Place::new(x, 90.0, 300.0, 64.0));
-        assert_eq!((telop_way(0, mine, ROOM), telop_way(1, theirs, ROOM)), (-360.0, 360.0));
         let mut telops = Telops::default();
         let mut at = |text: &str, lit: f32| {
             let mut rows = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
             rows[TELOPS + 1] = DeckItem { kind: DeckKind::Telop, text: text.into(), moves: nettai_ui::DeckMoves { lit, ..Default::default() }, ..Default::default() };
-            telops.come(&mut rows, |_, _| 360.0);
+            telops.come(&mut rows);
             (rows[TELOPS + 1].dx, (rows[UNDER].kind == DeckKind::Telop).then(|| rows[UNDER].text.to_string()))
         };
         // (The light of a time after it came.)
         let after = |time: Duration| 1.0 - time.as_secs_f32() / crate::battle::motion::SET_PIECE.as_secs_f32();
         let (half, there) = (after(bands::SWEEP / 2), after(bands::SWEEP * 2));
-        assert_eq!(at("Cannon", 1.0), (360.0, None));
+        assert_eq!(at("Cannon", 1.0), (TELOP_GOES, None));
         let (left, under) = at("Cannon", half);
-        assert!((left - 45.0).abs() < 0.1 && under.is_none(), "{left}");
+        assert!((left - TELOP_GOES / 8.0).abs() < 0.1 && under.is_none(), "{left}");
         assert_eq!(at("Cannon", there), (0.0, None));
         assert_eq!(at("Cannon", 0.0), (0.0, None));
-        assert_eq!(at("Sword", 1.0), (360.0, Some("Cannon".into())));
+        assert_eq!(at("Sword", 1.0), (TELOP_GOES, Some("Cannon".into())));
         assert_eq!(at("Sword", half).1, Some("Cannon".into()));
         assert_eq!(at("Sword", there), (0.0, None));
         // (The player's comes the other way.)
         let mut rows = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
-        rows[TELOPS] = DeckItem { kind: DeckKind::Telop, moves: nettai_ui::DeckMoves { lit: 1.0, ..Default::default() }, ..Default::default() };
-        Telops::default().come(&mut rows, |k, _| telop_way(k, mine, ROOM));
-        assert_eq!(rows[TELOPS].dx, -360.0);
+        rows[TELOPS] = DeckItem { kind: DeckKind::Telop, shows: 1.0, moves: nettai_ui::DeckMoves { lit: 1.0, ..Default::default() }, ..Default::default() };
+        Telops::default().come(&mut rows);
+        assert_eq!((rows[TELOPS].dx, rows[TELOPS].shows), (-TELOP_GOES, 0.0));
     }
 
     /// A finger's or the mouse's press goes to the item's own button.
