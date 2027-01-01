@@ -422,6 +422,16 @@ pub trait Ai: Send {
     /// Its direct choice on its custom screen, this tick (`None` while waiting
     /// on a transition or animation).
     fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<CustomScreenChoice>;
+    /// Its full input tick in the fight (buttons, optional party switch request,
+    /// and optional microphone blow level). Defaults to [`Self::fight`].
+    fn fight_tick(&mut self, b: &Battle, side: u8, theirs: Keys) -> PlayerTick {
+        PlayerTick::buttons(self.fight(b, side, theirs))
+    }
+    /// Its full input tick on its custom screen (direct choice and optional
+    /// party switch request). Defaults to [`Self::custom_screen`].
+    fn custom_screen_tick(&mut self, b: &Battle, side: u8) -> PlayerTick {
+        PlayerTick::default().with_choice(self.custom_screen(b, side))
+    }
     /// The set starts over: it is as it was given.
     fn reset(&mut self);
 }
@@ -821,9 +831,12 @@ impl LivePlayer {
         }
         if b.round.mode == mode::CUSTOM {
             return match (self.opponent.on_custom_screen, &mut self.ai) {
-                (OnCustomScreen::Ai, Some(ai)) => PlayerTick::default().with_choice(ai.custom_screen(b, side as u8)),
+                (OnCustomScreen::Ai, Some(ai)) => ai.custom_screen_tick(b, side as u8),
                 (choice, _) => PlayerTick::default().with_choice(bot_choice(b, side, self.ticks, choice != OnCustomScreen::PicksNothing)),
             };
+        }
+        if self.opponent.in_fight == InFight::Ai {
+            return self.ai.as_mut().map_or_else(PlayerTick::default, |ai| ai.fight_tick(b, side as u8, keys));
         }
         PlayerTick::buttons(self.fight_buttons(b, side, keys, mashed, MOVES))
     }
@@ -937,11 +950,11 @@ impl Driver for LivePlayer {
         // local player's delayed pad input.
         let mine = if let Some(ai) = &mut self.local_ai {
             let raw = if b.round.mode == mode::CUSTOM {
-                PlayerTick::default().with_choice(ai.custom_screen(b, local as u8))
+                ai.custom_screen_tick(b, local as u8)
             } else {
-                let mut keys = ai.fight(b, local as u8, Keys::empty());
-                keys |= input.held & (Keys::L | Keys::R);
-                PlayerTick::buttons(keys)
+                let mut tick = ai.fight_tick(b, local as u8, Keys::empty());
+                tick.held |= input.held & (Keys::L | Keys::R);
+                tick
             };
             layers[local].input(if self.held { PlayerTick::default() } else { raw }, b)
         } else {

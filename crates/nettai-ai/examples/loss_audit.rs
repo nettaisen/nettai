@@ -466,6 +466,7 @@ fn main() {
                                         own_stationary_ticks: seats[s].own_stationary_ticks,
                                         memory: memories[s],
                                         parallel_custom_screen_sim: false,
+                                        switched_this_screen: false,
                                     };
                                     let luck = seats[s].rng.next_u64();
                                     let temp = seats[s].knobs.temperature;

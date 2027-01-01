@@ -20,10 +20,10 @@ use std::collections::{HashMap, HashSet};
 ///
 /// Standard entrypoints:
 /// - `"fight_root"` (required): -> `[fight(1,20), opp(1,20), value(1,1)?, summary(1,D)?]`
-/// - `"screen_root"` (required): -> `[screen(1,17), value(1,1)?, summary(1,D)?]`
+/// - `"custom_screen_root"` (required): -> `[screen(1,17), value(1,1)?, summary(1,D)?]`
 /// - `"leaf_eval"` (optional): -> `[vals(1,3..5), leaf_features(1,D)?]`
 /// - `"fight_rerank"` (optional): -> `[delta(20,1)]`
-/// - `"screen_rerank"` (optional): -> `[delta(17,1)]`
+/// - `"custom_screen_rerank"` (optional): -> `[delta(17,1)]`
 /// - `"value_root"` (optional): -> `[value(1,1)]`
 /// - `"hp_delta"` (optional): -> `[hp_delta(1,1)]`
 /// - `"opp_predict"` (optional): -> `[opp(1,20)]`

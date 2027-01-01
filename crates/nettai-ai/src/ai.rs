@@ -12,7 +12,7 @@ use crate::protocol::ButtonEffect;
 use crate::sim;
 use nettai_battle::battle::{fight, mode};
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
-use nettai_battle::input::{Keys, CustomScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice, PlayerTick};
 use nettai_battle::setup::SetScore;
 use nettai_battle::{Battle, Content};
 use nettai_content_api::PanelPos;
@@ -88,6 +88,7 @@ type ScreenAnswer = (u64, Result<ScreenOutcome, String>);
 #[derive(Clone)]
 struct ScreenOutcome {
     choice: Option<CustomScreenChoice>,
+    switch_to: Option<u8>,
     button_effects: [ButtonEffect; SLOTS],
 }
 
@@ -236,7 +237,7 @@ fn work(s: &Shared, net: Arc<Network>) {
                 }
                 sj.extra.parallel_custom_screen_sim = true;
                 let n = &names.as_ref().unwrap().1;
-                let choice = search::decide_custom_screen_with_telemetry(
+                let dec = search::decide_custom_screen_with_telemetry(
                     &sj.snap,
                     sj.side,
                     &sj.extra,
@@ -248,11 +249,15 @@ fn work(s: &Shared, net: Arc<Network>) {
                     &mut obs,
                     &mut scratch,
                     sj.telemetry.as_ref(),
-                )
-                .map(|d| d.choice);
+                );
+                let (choice, switch_to) = match dec {
+                    Some(d) if d.switch_to.is_some() => (None, d.switch_to),
+                    Some(d) => (Some(d.choice), None),
+                    None => (None, None),
+                };
                 Ok(WorkReply::Screen(
                     id,
-                    ScreenOutcome { choice, button_effects: sj.extra.button_effects },
+                    ScreenOutcome { choice, switch_to, button_effects: sj.extra.button_effects },
                 ))
             }
         }));
@@ -306,19 +311,22 @@ struct RoundState {
     decision_age: u32,
     cmd_queue: Vec<(Keys, u8)>,
     cmd_dimmed_only: bool,
+    pending_switch: Option<u8>,
+    pending_mic: u8,
     enemy_last_panel: Option<PanelPos>,
     enemy_stationary_ticks: u32,
     own_last_panel: Option<PanelPos>,
     own_stationary_ticks: u32,
     protocol_cache: ProtocolCache,
     in_screen: bool,
+    switched_this_screen: bool,
     screen_decisions: u16,
     refused_slots: u16,
     refused_forms: u8,
     button_effects: [ButtonEffect; SLOTS],
     buttons_probed: bool,
-    last_screen_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
-    pending_screen: Option<(u64, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
+    last_screen_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16, Option<u8>)>,
+    pending_screen: Option<(u64, u8, Option<nettai_content_api::FormHandle>, bool, u16, Option<u8>)>,
     opener_at: Option<u32>,
 }
 
@@ -424,12 +432,15 @@ impl AiController {
             decision_age: 0,
             cmd_queue: Vec::new(),
             cmd_dimmed_only: false,
+            pending_switch: None,
+            pending_mic: 0,
             enemy_last_panel: None,
             enemy_stationary_ticks: 0,
             own_last_panel: None,
             own_stationary_ticks: 0,
             protocol_cache: ProtocolCache::default(),
             in_screen: false,
+            switched_this_screen: false,
             screen_decisions: 0,
             refused_slots: 0,
             refused_forms: 0,
@@ -451,6 +462,8 @@ impl AiController {
         r.decision_age = 0;
         r.cmd_queue.clear();
         r.cmd_dimmed_only = false;
+        r.pending_switch = None;
+        r.pending_mic = 0;
         r.opener_at = None;
         r.enemy_last_panel = None;
         r.enemy_stationary_ticks = 0;
@@ -468,7 +481,7 @@ impl AiController {
         }
     }
 
-    fn step_screen(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> Option<CustomScreenChoice> {
+    fn step_screen_tick(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> PlayerTick {
         if r.t > 0 {
             r.attack_log.push(b);
         }
@@ -476,6 +489,7 @@ impl AiController {
             Self::clear_fight(r);
             self.pending = None;
             r.in_screen = true;
+            r.switched_this_screen = false;
             r.screen_decisions = 0;
             r.refused_slots = 0;
             r.refused_forms = 0;
@@ -485,11 +499,13 @@ impl AiController {
             r.pending_screen = None;
         }
         let s = &b.custom.sides[side as usize];
-        let screen = s.screen.as_ref().filter(|_| s.in_custom)?;
+        let Some(screen) = s.screen.as_ref().filter(|_| s.in_custom) else {
+            return PlayerTick::default();
+        };
         if screen.phase != Phase::Choosing {
             r.last_screen_sent = None;
             r.pending_screen = None;
-            return None;
+            return PlayerTick::default();
         }
 
         let cur_att = screen
@@ -499,8 +515,13 @@ impl AiController {
             .fold(0u16, |m, (i, sl)| if sl.attached.is_some() { m | (1 << i) } else { m });
 
         // Non-blocking worker path: custom screen search & chip profiling never stall the UI/game thread!
-        if let Some((job_id, sel0, form0, trade0, att0)) = r.pending_screen {
-            if screen.selected != sel0 || screen.form != form0 || screen.trade.is_some() != trade0 || cur_att != att0 {
+        if let Some((job_id, sel0, form0, trade0, att0, mem0)) = r.pending_screen {
+            if screen.selected != sel0
+                || screen.form != form0
+                || screen.trade.is_some() != trade0
+                || cur_att != att0
+                || screen.member != mem0
+            {
                 // Screen changed while worker was computing; discard stale request and re-evaluate.
                 r.pending_screen = None;
             } else if let Some(w) = &self.worker {
@@ -509,29 +530,38 @@ impl AiController {
                         r.pending_screen = None;
                         r.button_effects = out.button_effects;
                         r.buttons_probed = true;
-                        let choice = out.choice?;
+                        if let Some(m) = out.switch_to {
+                            r.switched_this_screen = true;
+                            r.buttons_probed = false;
+                            r.last_screen_sent = None;
+                            return PlayerTick { switch_to: Some(m), ..PlayerTick::default() };
+                        }
+                        let Some(choice) = out.choice else {
+                            return PlayerTick::default();
+                        };
                         r.screen_decisions = r.screen_decisions.saturating_add(1);
-                        r.last_screen_sent = Some((choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
-                        return Some(choice);
+                        r.last_screen_sent = Some((choice, screen.selected, screen.form, screen.trade.is_some(), cur_att, screen.member));
+                        return PlayerTick::default().with_choice(Some(choice));
                     }
                     Some(Err(why)) => {
                         r.pending_screen = None;
                         self.error = Some(why);
                         self.worker = None;
-                        return None;
+                        return PlayerTick::default();
                     }
-                    None => return None,
+                    None => return PlayerTick::default(),
                 }
             } else {
                 r.pending_screen = None;
             }
         }
 
-        if let Some((prev, sel0, form0, trade0, att0)) = r.last_screen_sent.take()
+        if let Some((prev, sel0, form0, trade0, att0, mem0)) = r.last_screen_sent.take()
             && screen.selected == sel0
             && screen.form == form0
             && screen.trade.is_some() == trade0
             && cur_att == att0
+            && screen.member == mem0
         {
             match prev {
                 CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => r.refused_slots |= 1 << sl,
@@ -539,7 +569,7 @@ impl AiController {
                 _ => {}
             }
         } else {
-            // Re-probe buttons whenever the screen changed (e.g. FormOffer button lit up after picking a chip).
+            // Re-probe buttons whenever the screen changed (e.g. FormOffer button lit up or party member switched).
             r.buttons_probed = false;
         }
 
@@ -556,6 +586,7 @@ impl AiController {
             own_stationary_ticks: r.own_stationary_ticks,
             memory: r.memory,
             parallel_custom_screen_sim: true,
+            switched_this_screen: r.switched_this_screen,
         };
 
         if let Some(w) = &mut self.worker {
@@ -568,8 +599,8 @@ impl AiController {
                 luck: self.rng.next_u64(),
                 telemetry: self.telemetry.clone(),
             });
-            r.pending_screen = Some((job_id, screen.selected, screen.form, screen.trade.is_some(), cur_att));
-            return None;
+            r.pending_screen = Some((job_id, screen.selected, screen.form, screen.trade.is_some(), cur_att, screen.member));
+            return PlayerTick::default();
         }
 
         if !r.buttons_probed {
@@ -580,7 +611,7 @@ impl AiController {
         extra.button_effects = r.button_effects;
         extra.parallel_custom_screen_sim = self.parallel_custom_screen_sim;
         let names = r.names.get_or_insert_with(|| Names::of(&b.content));
-        let dec = search::decide_custom_screen_with_telemetry(
+        let Some(dec) = search::decide_custom_screen_with_telemetry(
             b,
             side,
             &extra,
@@ -592,13 +623,21 @@ impl AiController {
             &mut self.obs,
             &mut self.scratch,
             self.telemetry.as_ref(),
-        )?;
+        ) else {
+            return PlayerTick::default();
+        };
+        if let Some(m) = dec.switch_to {
+            r.switched_this_screen = true;
+            r.buttons_probed = false;
+            r.last_screen_sent = None;
+            return PlayerTick { switch_to: Some(m), ..PlayerTick::default() };
+        }
         r.screen_decisions = r.screen_decisions.saturating_add(1);
-        r.last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
-        Some(dec.choice)
+        r.last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att, screen.member));
+        PlayerTick::default().with_choice(Some(dec.choice))
     }
 
-    fn step_fight(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> Keys {
+    fn step_fight_tick(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> PlayerTick {
         if r.t > 0 {
             r.attack_log.push(b);
             r.memory.push(b, side);
@@ -625,11 +664,11 @@ impl AiController {
                     self.pending = Some(Pending { at: 0, job_id: worker.ask(ctx) });
                 }
             }
-            return Keys::empty();
+            return PlayerTick::default();
         }
         if custom || !sim::fight_runs(b) || b.player(side).is_none() {
             self.pending = None;
-            return Keys::empty();
+            return PlayerTick::default();
         }
 
         if let Some(p) = self.pending.take_if(|p| p.at <= ft) {
@@ -706,10 +745,12 @@ impl AiController {
                 (None, _) => {}
             }
         }
+        let switch_to = r.pending_switch.take();
+        let mic = std::mem::take(&mut r.pending_mic);
         r.my_inputs[(ft as usize) % INPUT_RING] = out & !(Keys::L | Keys::R);
         r.decision_age = r.decision_age.saturating_add(1);
         r.fight_ticks = r.fight_ticks.wrapping_add(1);
-        out
+        PlayerTick { held: out, switch_to, mic, choice: None }
     }
 
     fn build_ctx(&mut self, side: u8, r: &mut RoundState, ft: u32, due: u32, lead: u32) -> Option<FightContext> {
@@ -761,24 +802,34 @@ fn apply_decision(r: &mut RoundState, dec: FightDecision) {
         r.cmd_queue = dec.cmd_queue;
         r.cmd_dimmed_only = dec.cmd_dimmed_only;
     }
+    r.pending_switch = dec.switch_to;
+    r.pending_mic = dec.mic;
     r.protocol_cache = dec.protocol_cache;
 }
 
 impl Ai for AiController {
-    fn fight(&mut self, b: &Battle, side: u8, _theirs: Keys) -> Keys {
-        let mut r = self.ensure_round(b);
-        let keys = self.step_fight(b, side, &mut r);
-        r.t = r.t.wrapping_add(1);
-        self.round = Some(r);
-        keys
+    fn fight(&mut self, b: &Battle, side: u8, theirs: Keys) -> Keys {
+        self.fight_tick(b, side, theirs).held
     }
 
     fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<CustomScreenChoice> {
+        self.custom_screen_tick(b, side).choice
+    }
+
+    fn fight_tick(&mut self, b: &Battle, side: u8, _theirs: Keys) -> PlayerTick {
         let mut r = self.ensure_round(b);
-        let choice = self.step_screen(b, side, &mut r);
+        let tick = self.step_fight_tick(b, side, &mut r);
         r.t = r.t.wrapping_add(1);
         self.round = Some(r);
-        choice
+        tick
+    }
+
+    fn custom_screen_tick(&mut self, b: &Battle, side: u8) -> PlayerTick {
+        let mut r = self.ensure_round(b);
+        let tick = self.step_screen_tick(b, side, &mut r);
+        r.t = r.t.wrapping_add(1);
+        self.round = Some(r);
+        tick
     }
 
     fn reset(&mut self) {
@@ -887,6 +938,20 @@ impl Ai for WaitingController {
         }
     }
 
+    fn fight_tick(&mut self, b: &Battle, side: u8, theirs: Keys) -> PlayerTick {
+        match self.ready() {
+            Some(ai) => ai.fight_tick(b, side, theirs),
+            None => PlayerTick::default(),
+        }
+    }
+
+    fn custom_screen_tick(&mut self, b: &Battle, side: u8) -> PlayerTick {
+        match self.ready() {
+            Some(ai) => ai.custom_screen_tick(b, side),
+            None => PlayerTick::default(),
+        }
+    }
+
     fn reset(&mut self) {
         if let Some(ai) = &mut self.live {
             ai.reset();
@@ -942,6 +1007,144 @@ mod tests {
             assert_eq!(r.held_after, s.held_after);
             assert_eq!(r.held_first_ticks, s.held_first_ticks);
             assert_eq!(r.cmd_queue, s.cmd_queue);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires NETTAI_CONTENT and NETTAI_AI_WEIGHTS"]
+    fn exe5_uses_critical_mic_shout_and_party_switch() {
+        let path = std::env::var("NETTAI_AI_WEIGHTS").unwrap();
+        let net = Arc::new(Network::from_safetensors(&std::fs::read(path).unwrap()).unwrap());
+        let content = nettai_match::testing::exe5_content();
+        let folder_chips = [
+            "cannon A", "cannon A", "cannon B", "cannon B", "air_shot *", "air_shot *", "air_shot *",
+            "vulcan_1 D", "vulcan_1 D", "vulcan_1 D", "mini_bomb B", "mini_bomb B", "mini_bomb L", "mini_bomb L",
+            "sword S", "sword S", "sword S", "sword S", "wide_sword S", "wide_sword S", "buster_up *",
+            "crack_out *", "crack_out *", "recovery_10 A", "recovery_10 A", "recovery_10 L", "recovery_10 L",
+            "area_grab S", "attack_10 *", "attack_10 *",
+        ];
+        let folder: Vec<String> = folder_chips
+            .iter()
+            .map(|c| {
+                let (name, code) = c.rsplit_once(' ').unwrap();
+                format!("{{ chip = \"{name}\", code = \"{code}\" }}")
+            })
+            .collect();
+        let stage = content.defs.stage(nettai_match::link_battle_stages(&content, "exe5")[0]).key.split('/').last().unwrap().to_string();
+        let text = format!(
+            "game = \"exe5\"\n\n[[round]]\nstage = \"{stage}\"\n\n[left]\nnavi = \"megaman\"\nfolder = [{f}]\nparty = [{{ navi = \"protoman\" }}]\n\n[right]\nnavi = \"megaman\"\nfolder = [{f}]\n",
+            f = folder.join(", "),
+        );
+        let m = nettai_match::parse(&content, &text).unwrap_or_else(|p| panic!("{p:?}"));
+
+        // 1) Critical microphone shout in-battle at <= 25% HP:
+        {
+            let mut b = nettai_match::Set::of(&content, &m, 42).start();
+            let mut ai = AiController::inline(net.clone(), Difficulty::Hard, 101).unwrap();
+            let ok = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
+            for _ in 0..1200 {
+                if sim::fight_runs(&b) {
+                    break;
+                }
+                assert!(sim::step_ticks(&mut b, [ok, ok]));
+            }
+            assert!(sim::fight_runs(&b));
+            assert!(b.party[0].has_partners(), "EXE5 party should have ProtoMan partner");
+            assert!(b.consoles[0].mic, "EXE5 battle starts with mic shout available");
+            // Drop side 0 to <= 25% HP and worried mood so the critical shout gate opens.
+            let nr = b.player(0).unwrap();
+            let low_hp = (b.objects.get(nr).max_hp / 5).max(1);
+            b.objects.get_mut(nr).hp = low_hp;
+            b.stats[0].mood = 0x30;
+            let mut shouted = false;
+            for _ in 0..80 {
+                let tick = ai.fight_tick(&b, 0, Keys::empty());
+                if tick.mic == PlayerTick::LOUDEST {
+                    shouted = true;
+                }
+                assert!(sim::step_ticks(&mut b, [tick, PlayerTick::default()]));
+                if !b.consoles[0].mic {
+                    break;
+                }
+            }
+            assert!(shouted, "AI should trigger PlayerTick::LOUDEST mic shout at low HP in EXE5");
+            assert!(!b.consoles[0].mic, "EXE5 shout rule should have accepted and consumed the mic shout");
+        }
+
+        // 2) In-battle party switch at low HP (once mic shout is already spent):
+        {
+            let mut b = nettai_match::Set::of(&content, &m, 43).start();
+            let mut ai = AiController::inline(net.clone(), Difficulty::Hard, 102).unwrap();
+            let ok = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
+            for _ in 0..1200 {
+                if sim::fight_runs(&b) {
+                    break;
+                }
+                assert!(sim::step_ticks(&mut b, [ok, ok]));
+            }
+            assert!(sim::fight_runs(&b));
+            b.consoles[0].mic = false;
+            let nr = b.player(0).unwrap();
+            let low_hp = (b.objects.get(nr).max_hp / 5).max(1);
+            b.objects.get_mut(nr).hp = low_hp;
+            let mut switched_req = false;
+            for _ in 0..80 {
+                let tick = ai.fight_tick(&b, 0, Keys::empty());
+                if tick.switch_to == Some(1) {
+                    switched_req = true;
+                }
+                assert!(sim::step_ticks(&mut b, [tick, PlayerTick::default()]));
+                if b.party[0].active == 1 {
+                    break;
+                }
+            }
+            assert!(switched_req, "AI should request in-battle party switch to healthy partner at low HP");
+            assert_eq!(b.party[0].active, 1, "ProtoMan should have switched onto the field");
+        }
+
+        // 3) Custom screen party switch at low HP (opening turn 2 screen):
+        {
+            let mut b = nettai_match::Set::of(&content, &m, 44).start();
+            let mut ai = AiController::inline(net.clone(), Difficulty::Hard, 103).unwrap();
+            let ok = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
+            for _ in 0..1200 {
+                if sim::fight_runs(&b) {
+                    break;
+                }
+                assert!(sim::step_ticks(&mut b, [ok, ok]));
+            }
+            // Drop HP low and open the Turn 2 custom screen.
+            let nr = b.player(0).unwrap();
+            let low_hp = (b.objects.get(nr).max_hp / 5).max(1);
+            b.objects.get_mut(nr).hp = low_hp;
+            b.gauge.value = nettai_battle::hud::CustomGauge::FULL;
+            for t in 0..80u32 {
+                if b.round.mode == mode::CUSTOM {
+                    break;
+                }
+                let k = if t % 2 == 0 { Keys::L } else { Keys::empty() };
+                assert!(sim::step_ticks(&mut b, [PlayerTick::buttons(k), PlayerTick::default()]));
+            }
+            assert_eq!(b.round.mode, mode::CUSTOM);
+            let mut scr_switched = false;
+            for _ in 0..240 {
+                if b.round.mode != mode::CUSTOM {
+                    break;
+                }
+                let tick = ai.custom_screen_tick(&b, 0);
+                if tick.switch_to == Some(1) {
+                    scr_switched = true;
+                }
+                assert!(sim::step_ticks(&mut b, [tick, ok]));
+            }
+            assert!(scr_switched, "AI should request custom-screen party switch to healthy partner at low HP");
+            for _ in 0..80 {
+                if b.party[0].active == 1 {
+                    break;
+                }
+                assert!(sim::step_ticks(&mut b, [PlayerTick::default(), PlayerTick::default()]));
+            }
+            assert_eq!(b.party[0].active, 1, "Custom screen switch should tag ProtoMan in for the next turn");
         }
     }
 }

@@ -143,6 +143,11 @@ pub(crate) fn sanitize_snapshot(mut c: Battle, side: u8, luck: u64) -> Battle {
         sent.result.transform = nettai_battle::transform::TransformRequest::NONE;
     }
     c.custom.sides[other].screen = None;
+    // Opponent's armed defensive traps (AntiDmg, AntiRecov, AntiNavi, AntiSword, AntiElem)
+    // are hidden from the opposing player's screen; never leak them into AI rollouts.
+    if c.linked[other].chip.is_some_and(|h| c.content.chip(h).trap.is_some()) {
+        c.clear_linked(other as u8);
+    }
     c
 }
 

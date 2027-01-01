@@ -2006,6 +2006,7 @@ fn collect_custom_screen_cf_worker(
                                     own_stationary_ticks: *own_stationary_ticks,
                                     memory: memories[side],
                                     parallel_custom_screen_sim: false,
+                                    switched_this_screen: false,
                                 };
                                 if let Some(dec) = search::decide_custom_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
                                     *screen_decisions = screen_decisions.saturating_add(1);
@@ -2843,6 +2844,7 @@ fn collect_live_fight_cf_worker(
                                     own_stationary_ticks: *own_stationary_ticks,
                                     memory: memories[side],
                                     parallel_custom_screen_sim: false,
+                                    switched_this_screen: false,
                                 };
                                 if let Some(dec) = search::decide_custom_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
                                     *screen_decisions = screen_decisions.saturating_add(1);
@@ -3308,6 +3310,9 @@ fn play_round_with_memories(
         teacher.filter(|_| record[1] && matches!(specs[1], SeatAgent::Neural { .. })).map(|lvl| heuristic::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
     ];
     let mut shadow_screen_diverged = [false; 2];
+    let mut pending_switch_to: [Option<u8>; 2] = [None; 2];
+    let mut pending_mic: [u8; 2] = [0; 2];
+    let mut switched_this_screen = [false; 2];
 
     let mut attack_log = AttackHistory::default();
     let mut opener_at: Option<u32> = None;
@@ -3650,6 +3655,9 @@ fn play_round_with_memories(
                             *buttons_probed = false;
                             *last_screen_sent = None;
                             shadow_screen_diverged[side] = false;
+                            switched_this_screen[side] = false;
+                            pending_switch_to[side] = None;
+                            pending_mic[side] = 0;
                         }
                         if let Some(screen) = b.custom.sides[side].screen.as_ref().filter(|s| s.phase == Phase::Choosing) {
                             let cur_att = screen
@@ -3688,6 +3696,7 @@ fn play_round_with_memories(
                                 own_stationary_ticks: *own_stationary_ticks,
                                 memory: memories[side],
                                 parallel_custom_screen_sim: false,
+                                switched_this_screen: switched_this_screen[side],
                             };
                             let legal = legal_custom_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
                             let mut rec_obs = if want_rec {
@@ -3778,8 +3787,15 @@ fn play_round_with_memories(
                                     }
                                 }
                                 *screen_decisions = screen_decisions.saturating_add(1);
-                                *last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
-                                ticks[side] = PlayerTick::default().with_choice(Some(dec.choice));
+                                if let Some(slot) = dec.switch_to {
+                                    switched_this_screen[side] = true;
+                                    let mut tk = PlayerTick::default();
+                                    tk.switch_to = Some(slot);
+                                    ticks[side] = tk;
+                                } else {
+                                    *last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
+                                    ticks[side] = PlayerTick::default().with_choice(Some(dec.choice));
+                                }
                             }
                         }
                     } else {
@@ -3865,6 +3881,8 @@ fn play_round_with_memories(
                                 *held_after = dec.after;
                                 *held_first_ticks = dec.first_ticks;
                                 *decision_age = 0;
+                                pending_switch_to[side] = dec.switch_to;
+                                pending_mic[side] = dec.mic;
                                 if !dec.cmd_queue.is_empty() {
                                     *cmd_queue = dec.cmd_queue;
                                     *cmd_dimmed_only = dec.cmd_dimmed_only;
@@ -3933,7 +3951,10 @@ fn play_round_with_memories(
                             if opener_l[side] {
                                 out.insert(Keys::L);
                             }
-                            ticks[side] = PlayerTick::buttons(out);
+                            let mut tk = PlayerTick::buttons(out);
+                            tk.switch_to = pending_switch_to[side].take();
+                            tk.mic = std::mem::take(&mut pending_mic[side]);
+                            ticks[side] = tk;
                         }
                     }
                 }

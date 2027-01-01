@@ -373,6 +373,7 @@ impl NeuralSeat {
             own_stationary_ticks: self.own_stationary_ticks,
             memory: self.memory,
             parallel_custom_screen_sim: false,
+            switched_this_screen: false,
         };
         let dec = search::decide_custom_screen(
             battle,

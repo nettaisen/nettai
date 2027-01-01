@@ -662,7 +662,7 @@ def convert_v37_to_dag(src_path: Path | str, dst_path: Path | str) -> dict:
                                weight=src_t["value2.weight"], bias=src_t["value2.bias"]), "tanh")
     graphs["fight_root"] = gf.build([fight_out, opp_out, val_out, z_f])
 
-    # 2. screen_root: Transformer -> [screen(1,17), value(1,1), z(1,320)]
+    # 2. custom_screen_root: Transformer -> [screen(1,17), value(1,1), z(1,320)]
     gs, z_s, slot_tok = _build_v37_transformer_trunk(src_t, out_t, arch, include_slots_out=True)
     assert slot_tok is not None
     eh = gs.act(gs.linear(z_s, "entry1.weight", "entry1.bias",
@@ -679,7 +679,7 @@ def convert_v37_to_dag(src_path: Path | str, dst_path: Path | str) -> dict:
                            weight=src_t["value1.weight"], bias=src_t["value1.bias"]), "relu")
     sval_out = gs.act(gs.linear(svh, "value2.weight", "value2.bias",
                                 weight=src_t["value2.weight"], bias=src_t["value2.bias"]), "tanh")
-    graphs["screen_root"] = gs.build([screen_out, sval_out, z_s])
+    graphs["custom_screen_root"] = gs.build([screen_out, sval_out, z_s])
 
     # 3. leaf_eval (StateEval v4 + FiLM + eval_lt)
     has_lt = False
@@ -687,11 +687,11 @@ def convert_v37_to_dag(src_path: Path | str, dst_path: Path | str) -> dict:
         graphs["leaf_eval"] = _build_v37_state_eval(src_t, out_t)
         has_lt = "eval_lt_fc1.weight" in src_t
 
-    # 4. fight_rerank & screen_rerank
+    # 4. fight_rerank & custom_screen_rerank
     if "dsrl_act1.weight" in src_t:
         graphs["fight_rerank"] = _build_v37_dual_rerank(src_t, out_t, "dsrl", "fight_sensors", 20, 20)
     if "dscr_act1.weight" in src_t:
-        graphs["screen_rerank"] = _build_v37_dual_rerank(src_t, out_t, "dscr", "screen_sensors", 17, 16)
+        graphs["custom_screen_rerank"] = _build_v37_dual_rerank(src_t, out_t, "dscr", "screen_sensors", 17, 16)
 
     pure_hp = bool(np.all(src_t["value2.weight"] == 0.0) and np.all(src_t["value2.bias"] == 0.0))
     out_meta = {

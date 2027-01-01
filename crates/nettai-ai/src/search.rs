@@ -32,9 +32,9 @@ use std::collections::HashMap;
 /// `SearchConfig`, which only carries the per-difficulty rollout budget and sampling parameters).
 const FIGHT_PRIOR_WEIGHT: f32 = 0.01;
 const LEAF_V_WEIGHT: f32 = 0.30;
-const EVADE_WEIGHT: f32 = 0.25;
+const EVADE_WEIGHT: f32 = 0.55;
 const THREAT_WEIGHT: f32 = 0.65;
-const SIM_2P_WEIGHT: f32 = 0.40;
+const SIM_2P_WEIGHT: f32 = 0.65;
 const CUSTOM_SCREEN_SIM_WEIGHT: f32 = 1.80;
 const CUSTOM_SCREEN_SIM_LT_WEIGHT: f32 = 0.12;
 
@@ -129,6 +129,10 @@ pub struct FightDecision {
     pub first_ticks: u8,
     pub cmd_queue: Vec<(Keys, u8)>,
     pub cmd_dimmed_only: bool,
+    /// Optional 1-tick party member switch request (`PlayerTick::switch_to`).
+    pub switch_to: Option<u8>,
+    /// Optional 1-tick microphone blow level (`PlayerTick::mic`, `0..=PlayerTick::LOUDEST`).
+    pub mic: u8,
     /// Search-improved policy distribution over the 20 fight actions (for Expert Iteration).
     pub pi_search: [f32; spec::FIGHT_ACTIONS],
     /// Root search value estimate in `[-1, 1]` (`max_a Q(a)` or `V_root`).
@@ -144,6 +148,9 @@ pub struct FightDecision {
 pub struct CustomScreenDecision {
     pub action: usize,
     pub choice: CustomScreenChoice,
+    /// Optional custom-screen party member switch request (`PlayerTick::switch_to`).
+    /// When `Some(m)`, callers send `switch_to: Some(m)` with `choice: None`.
+    pub switch_to: Option<u8>,
     pub pi_search: [f32; spec::SCREEN_ACTIONS],
     pub v_search: f32,
 }
@@ -303,6 +310,17 @@ fn own_bug_count(b: &Battle, side: u8) -> u32 {
     flags.iter().filter(|&&k| k).count() as u32
 }
 
+/// Multi-turn HP-drain severity cost of active own bugs (`custom_damage`, `hp_drain`, `custom_drain`).
+fn own_severe_bug_cost(b: &Battle, side: u8) -> f32 {
+    let me = (side & 1) as usize;
+    let bg = &b.stats[me].bugs;
+    let max_hp = sim::navi_max_hp(b, side).max(1) as f32;
+    let cd = ((bg.custom_damage as f32 / max_hp) * 2.5).min(0.60);
+    let hd = (bg.hp_drain.min(5) as f32) * 0.06;
+    let cdr = (bg.custom_drain.min(5) as f32) * 0.03;
+    cd + hd + cdr
+}
+
 /// Pure public-information effective HP+barrier+tactical utility difference for `side` (zero heuristics).
 fn eff_hp_diff_only(leaf: &Battle, side: u8) -> f32 {
     if leaf.round.mode == mode::FIGHTING {
@@ -454,6 +472,7 @@ fn eval_leaf(
         if bugs > 0 {
             v -= 0.025 * (bugs.min(6) as f32);
         }
+        v -= own_severe_bug_cost(leaf, me);
         if leaf.hands[me as usize].next_chip().is_some()
             && leaf
                 .player(me)
@@ -765,6 +784,108 @@ fn rollout_battle(
     log: AttackHistory,
 ) -> (Battle, AttackHistory) {
     rollout_battle_delayed(sim, side, first, first_ticks, after, opp_keys, 0, k, horizon, cap, log)
+}
+
+/// Roll out a 1-tick special `PlayerTick` (such as a party switch request or microphone blow),
+/// then continue holding `after` for `horizon` undimmed ticks (up to `cap` total ticks so
+/// dimmed animations like critical shouts or Double Attacks resolve cleanly).
+#[allow(clippy::too_many_arguments)]
+fn rollout_special_tick(
+    sim: &Battle,
+    side: u8,
+    first_tick: PlayerTick,
+    after: Keys,
+    opp_keys: Keys,
+    k: u32,
+    horizon: u32,
+    cap: u32,
+    mut log: AttackHistory,
+) -> (Battle, AttackHistory) {
+    let mut c = sim.clone();
+    let me = side as usize;
+    let other = (side ^ 1) as usize;
+    let opp_after = opp_keys & (Keys::B | Keys::A);
+    let mut und = 0u32;
+    let mut t = 0u32;
+    while und < horizon && t < cap {
+        let mut ticks = [PlayerTick::default(); 2];
+        ticks[me] = if t == 0 { first_tick } else { PlayerTick::buttons(after) };
+        ticks[other] = PlayerTick::buttons(if t < k { opp_keys } else { opp_after });
+        if !sim::step_ticks(&mut c, ticks) {
+            break;
+        }
+        log.push(&c);
+        t += 1;
+        if !c.is_dimmed() {
+            und += 1;
+        }
+        if c.round_end().is_some() || !sim::fight_runs(&c) {
+            break;
+        }
+    }
+    (c, log)
+}
+
+/// Effective HP fraction of `side`'s active navi and total party effective HP fraction
+/// (active navi's effective HP + benched members' HP divided by total party max HP).
+fn party_hp_fracs(b: &Battle, side: u8) -> (f32, f32) {
+    let me = (side & 1) as usize;
+    let party = &b.party[me];
+    let (act_eff, act_max) = b
+        .player(side & 1)
+        .filter(|&r| b.objects.is_allocated(r))
+        .map_or((0.0f32, 0.0f32), |r| {
+            let o = b.objects.get(r);
+            (o.hp as f32 + 0.50 * sim::navi_barrier_hp(b, side & 1) as f32, o.max_hp as f32)
+        });
+    let active_frac = if act_max > 0.0 { act_eff / act_max } else { 0.0 };
+    if !party.has_partners() {
+        return (active_frac, active_frac);
+    }
+    let mut sum_hp = act_eff;
+    let mut sum_max = act_max;
+    for m in 0..party.count {
+        if m == party.active {
+            continue;
+        }
+        if let Some(s) = party.member(m) {
+            sum_hp += s.hp as f32;
+            sum_max += s.max_hp as f32;
+        }
+    }
+    let total_frac = if sum_max > 0.0 { sum_hp / sum_max } else { active_frac };
+    (active_frac, total_frac)
+}
+
+/// Adjust a post-switch `eval_leaf` value so tagging into a higher-HP partner never creates a
+/// fake single-navi HP gain, while still crediting Double Attack damage, KO avoidance, and
+/// rescuing a critically injured active navi (`active_frac0 < 0.35`).
+fn adjust_party_switch_value(
+    raw_v: f32,
+    before: &Battle,
+    after: &Battle,
+    side: u8,
+    hp_scale: f32,
+    partner_member: u8,
+) -> f32 {
+    if after.round_end().is_some() {
+        return raw_v;
+    }
+    let (act0, tot0) = party_hp_fracs(before, side);
+    let (act1, tot1) = party_hp_fracs(after, side);
+    // Replace the single-navi active-HP jump with true total-party HP delta around `act0`.
+    let mut v = raw_v - hp_scale * (act1 - act0) + hp_scale * (tot1 - tot0);
+    // Modest rescue value for tagging out a critically low-HP navi into a healthier partner.
+    if act0 < 0.35
+        && let Some(ms) = before.party[(side & 1) as usize].member(partner_member)
+        && ms.max_hp > 0
+    {
+        let partner_frac = ms.hp as f32 / ms.max_hp as f32;
+        if partner_frac > act0 + 0.15 {
+            v += 0.25 * (partner_frac - act0);
+        }
+    }
+    v
 }
 
 /// Evaluate a `Keys::A` rollout that may trigger an interactive dimming chip (`dimmed_key_reads`),
@@ -1711,6 +1832,8 @@ pub fn decide_fight_recording(
             first_ticks: knobs.k as u8,
             cmd_queue: Vec::new(),
             cmd_dimmed_only: false,
+            switch_to: None,
+            mic: 0,
             pi_search: fallback_pi,
             v_search: 0.0,
             onpolicy_safe_mask: 0,
@@ -1745,6 +1868,8 @@ pub fn decide_fight_recording(
                     first_ticks,
                     cmd_queue,
                     cmd_dimmed_only: true,
+                    switch_to: None,
+                    mic: 0,
                     pi_search: pi,
                     v_search: v,
                     onpolicy_safe_mask: 0,
@@ -1779,6 +1904,8 @@ pub fn decide_fight_recording(
                         first_ticks: 2,
                         cmd_queue: Vec::new(),
                         cmd_dimmed_only: false,
+                        switch_to: None,
+                        mic: 0,
                         pi_search: pi,
                         v_search: v_cut,
                         onpolicy_safe_mask: 0,
@@ -1792,6 +1919,8 @@ pub fn decide_fight_recording(
                     first_ticks: knobs.k as u8,
                     cmd_queue: Vec::new(),
                     cmd_dimmed_only: false,
+                    switch_to: None,
+                    mic: 0,
                     pi_search: pi,
                     v_search: v_base,
                     onpolicy_safe_mask: 0,
@@ -1812,6 +1941,8 @@ pub fn decide_fight_recording(
             first_ticks: knobs.k as u8,
             cmd_queue: Vec::new(),
             cmd_dimmed_only: false,
+            switch_to: None,
+            mic: 0,
             pi_search: fallback_pi,
             v_search: root_out.value,
             onpolicy_safe_mask: 0,
@@ -1857,6 +1988,8 @@ pub fn decide_fight_recording(
             first_ticks: knobs.k as u8,
             cmd_queue: Vec::new(),
             cmd_dimmed_only: false,
+            switch_to: None,
+            mic: 0,
             pi_search: pi,
             v_search: root.value,
             onpolicy_safe_mask: 0,
@@ -3314,6 +3447,8 @@ pub fn decide_fight_recording(
             first_ticks,
             cmd_queue: queue,
             cmd_dimmed_only: false,
+            switch_to: None,
+            mic: 0,
             pi_search,
             v_search: cmd_v,
             onpolicy_safe_mask: 0,
@@ -3377,6 +3512,8 @@ pub fn decide_fight_recording(
                     first_ticks: knobs.k as u8,
                     cmd_queue: Vec::new(),
                     cmd_dimmed_only: false,
+                    switch_to: None,
+                    mic: 0,
                     pi_search: pi_ac,
                     v_search: vd_ac,
                     onpolicy_safe_mask: 0,
@@ -3386,8 +3523,86 @@ pub fn decide_fight_recording(
         }
     }
 
+    // Pure-engine critical microphone shout probe (e.g. EXE5 DS shout at <= 25% HP):
+    // Only runs when `consoles[side].mic` is active and HP is low, averaging 2 sanitized RNG
+    // draws so random outcome rolls never mislead search and hidden RNG is never peeked.
+    let (held, fticks, after) = action_plan(chosen_a);
+    let mut chosen_mic = 0u8;
+    if knobs.candidates >= 2
+        && !sim.is_dimmed()
+        && sim.consoles[side as usize].mic
+        && sim::navi_ref(&sim, side).is_some_and(|r| {
+            let o = sim.objects.get(r);
+            o.max_hp > 0 && o.hp <= o.max_hp / 4
+        })
+    {
+        let mut mic_sum = 0.0f32;
+        let mut mic_hits = 0u32;
+        let mic_cap = knobs.cap.max(420);
+        for seed_xor in [0x51A7_0001u64, 0x51A7_0002u64] {
+            let mut msim = sim.clone();
+            msim.rng = nettai_battle::Rng::new((ctx.luck ^ seed_xor) as u32);
+            let tick0 = PlayerTick { held, switch_to: None, mic: PlayerTick::LOUDEST, choice: None };
+            let (mleaf, mlog) = rollout_special_tick(&msim, side, tick0, after, opp0, knobs.k, knobs.horizon, mic_cap, log);
+            if !mleaf.consoles[side as usize].mic {
+                let vm = eval_leaf(&mleaf, side, names, knobs, mlog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+                mic_sum += vm;
+                mic_hits += 1;
+            }
+        }
+        if mic_hits > 0 {
+            let v_mic = mic_sum / mic_hits as f32;
+            if v_mic >= chosen_q - 0.01 {
+                chosen_mic = PlayerTick::LOUDEST;
+            }
+        }
+    }
+
+    // Pure-engine in-battle party switch probe (e.g. EXE5 DS Party Change / Double Attack):
+    // Zero overhead when `party.count <= 1`. Evaluates living benched members via total-party-HP
+    // adjusted `eval_leaf` minus a switch-budget conservation margin (`0.08`).
+    let mut chosen_switch: Option<u8> = None;
+    let party = sim.party[side as usize];
+    if chosen_mic == 0
+        && knobs.candidates >= 2
+        && !sim.is_dimmed()
+        && party.has_partners()
+        && sim::navi_idle(&sim, side)
+    {
+        let hp_scale = net
+            .meta("pure_hp_value_scale")
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(3.0);
+        let sw_cap = knobs.cap.max(420);
+        let mut best_sw: Option<(u8, f32)> = None;
+        for m in 0..party.count {
+            if m == party.active || party.member(m).is_none_or(|s| s.hp == 0) {
+                continue;
+            }
+            let tick0 = PlayerTick { held: keep_b, switch_to: Some(m), mic: 0, choice: None };
+            let (sleaf, slog) = rollout_special_tick(&sim, side, tick0, keep_b, opp0, knobs.k, knobs.horizon, sw_cap, log);
+            let accepted = sleaf.party[side as usize].switches > party.switches || sleaf.party[side as usize].active == m;
+            if !accepted {
+                continue;
+            }
+            let raw_v = eval_leaf(&sleaf, side, names, knobs, slog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+            let adj_v = adjust_party_switch_value(raw_v, &sim, &sleaf, side, hp_scale, m) - 0.08;
+            if adj_v > chosen_q && best_sw.is_none_or(|(_, bv)| adj_v > bv) {
+                best_sw = Some((m, adj_v));
+            }
+        }
+        if let Some((m, _)) = best_sw {
+            chosen_switch = Some(m);
+        }
+    }
+
     if let (Some(sink), Some((pa, act, fl))) = (viz_sink, viz_root) {
-        let tag = if evade_weight > 0.0 {
+        let tag = if chosen_mic > 0 {
+            "SHOUT"
+        } else if chosen_switch.is_some() {
+            "SWITCH"
+        } else if evade_weight > 0.0 {
             "EVADE+2P"
         } else if knobs.candidates >= 4 {
             "2-PLY"
@@ -3400,7 +3615,6 @@ pub fn decide_fight_recording(
             &fight_logits, &opp_logits, &q_scores, chosen_a, tag,
         );
     }
-    let (held, fticks, after) = action_plan(chosen_a);
     FightDecision {
         action: chosen_a,
         first: held,
@@ -3408,6 +3622,8 @@ pub fn decide_fight_recording(
         first_ticks: fticks as u8,
         cmd_queue: Vec::new(),
         cmd_dimmed_only: false,
+        switch_to: chosen_switch,
+        mic: chosen_mic,
         pi_search,
         v_search: if best_v_only.is_finite() { best_v_only } else { root.value },
         onpolicy_safe_mask,
@@ -3514,6 +3730,7 @@ pub fn complete_custom_screen_to_fight(
             own_stationary_ticks: extra.own_stationary_ticks,
             memory: extra.memory,
             parallel_custom_screen_sim: false,
+            switched_this_screen: extra.switched_this_screen,
         };
         observe::encode(&cur, side, names, &cur_extra, obs);
         let step_out = net.forward(obs, Heads::CustomScreen, scratch);
@@ -4450,6 +4667,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
     let bugs0 = own_bug_count(end_b, side) as i32;
     let bugs1 = own_bug_count(&cur, side) as i32;
     b_extra += 0.025 * ((bugs0 - bugs1) as f32).clamp(-6.0, 6.0);
+    b_extra += (own_severe_bug_cost(end_b, side) - own_severe_bug_cost(&cur, side)).clamp(-0.60, 0.60);
     let immob = nettai_battle::collision::StatusFlags::PARALYZED
         | nettai_battle::collision::StatusFlags::FROZEN
         | nettai_battle::collision::StatusFlags::BUBBLED;
@@ -4634,6 +4852,7 @@ pub fn decide_custom_screen_with_telemetry(
         return Some(CustomScreenDecision {
             action: a,
             choice: action_to_custom_screen_choice(a, screen),
+            switch_to: None,
             pi_search: pi,
             v_search: out.value,
         });
@@ -4976,6 +5195,7 @@ pub fn decide_custom_screen_with_telemetry(
     // Optional pure-engine CRN micro-rollout preview over the top-K static candidate hands
     // (100% fair sanitized public state, zero heuristics): captures exact interaction physics
     // (barriers/auras, elemental weaknesses, panel reach, combos) that static snapshots miss.
+    let mut last_sim_crn_seed: Option<u64> = None;
     if want_screen_sim {
         let mut sim_cands: Vec<usize> = (0..spec::SCREEN_ACTIONS)
             .filter(|&a| q_scores[a].is_finite() && best_end[a].is_some())
@@ -5029,6 +5249,7 @@ pub fn decide_custom_screen_with_telemetry(
         if chosen_sim.len() >= 2 {
             let sim_ticks = if screen_sim_ticks > 0 { screen_sim_ticks } else { 160 };
             let crn_seed = rng.next_u64();
+            last_sim_crn_seed = Some(crn_seed);
             let mut sims: Vec<(usize, f32)> = Vec::with_capacity(chosen_sim.len());
             let mut sum_s = 0.0f32;
             // Pre-run `custom_screen_micro_rollout` in parallel across CPU cores when enabled in live play
@@ -5120,7 +5341,7 @@ pub fn decide_custom_screen_with_telemetry(
                     sim_inv_arr[a] = inv_t;
                     sim_mean_lt += lt_val;
                     sim_lt_cnt += 1;
-                    if net.has_screen_rerank() {
+                    if net.has_custom_screen_rerank() {
                         sim_term_arr[a] = Some(term_b);
                     }
                     sims.push((a, sv));
@@ -5153,7 +5374,98 @@ pub fn decide_custom_screen_with_telemetry(
         }
     }
 
-    if net.has_screen_rerank() {
+    // Pure-engine custom-screen party switch probe (e.g. EXE5 DS Party Change):
+    // Zero overhead when `party.count <= 1`. Only checked at `selected == 0` before any pick
+    // and at most once per screen opening (`!extra.switched_this_screen`), comparing partner
+    // micro-rollout + critical-HP rescue value against the best stay hand minus a `0.06` margin.
+    let party = b.party[side as usize];
+    if party.has_partners()
+        && !extra.switched_this_screen
+        && screen.selected == 0
+        && screen.form.is_none()
+        && screen.trade.is_none()
+        && !extra.only_ok
+    {
+        let cur_member = screen.member.unwrap_or(party.active);
+        let (cur_act_frac, _) = party_hp_fracs(b, side);
+        let best_cur_sv = (0..spec::SCREEN_ACTIONS)
+            .filter(|&a| sim_flag_arr[a])
+            .map(|a| sim_sv_arr[a])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let use_sim = best_cur_sv.is_finite() && knobs.custom_screen_sim_k > 0;
+        let sim_ticks = if knobs.custom_screen_sim_ticks > 0 { knobs.custom_screen_sim_ticks } else { 160 };
+        let partner_crn_seed = last_sim_crn_seed.unwrap_or_else(|| rng.next_u64());
+        let mut best_partner: Option<(u8, f32)> = None;
+        for m in 0..party.count {
+            if m == cur_member || party.member(m).is_none_or(|s| s.hp == 0) {
+                continue;
+            }
+            let mut sw_b = sim::sanitize_battle(b, side, rng.next_u64());
+            let mut first = [PlayerTick::default(); 2];
+            first[side as usize] = PlayerTick { switch_to: Some(m), ..PlayerTick::default() };
+            if !sim::step_ticks(&mut sw_b, first) {
+                continue;
+            }
+            let mut ready = false;
+            for _ in 0..90u32 {
+                if let Some(s) = sw_b.custom.sides[side as usize].screen.as_ref()
+                    && sw_b.round.mode == mode::CUSTOM
+                    && s.phase == Phase::Choosing
+                {
+                    let now_m = s.member.unwrap_or(sw_b.party[side as usize].active);
+                    if now_m == m {
+                        ready = true;
+                        break;
+                    }
+                }
+                if !sim::step_ticks(&mut sw_b, [PlayerTick::default(); 2]) {
+                    break;
+                }
+            }
+            if !ready {
+                continue;
+            }
+            let sw_end = complete_hand_fast_maximal(sw_b, side, &logits, extra, &mut rng, max_dec);
+            if !sim::fight_runs(&sw_end) {
+                continue;
+            }
+            let rescue = if cur_act_frac < 0.35
+                && let Some(ms) = party.member(m)
+                && ms.max_hp > 0
+            {
+                let pf = ms.hp as f32 / ms.max_hp as f32;
+                if pf > cur_act_frac + 0.15 { 0.18 * (pf - cur_act_frac) } else { 0.0 }
+            } else {
+                0.0
+            };
+            let margin = if use_sim {
+                let (_, sw_sv, _) = custom_screen_micro_rollout(&sw_end, side, sim_ticks, partner_crn_seed, false);
+                (sw_sv + rescue) - (best_cur_sv + 0.06)
+            } else {
+                let sw_v = score_fight_start(&sw_end, obs, scratch);
+                let cur_v = if best_v.is_finite() { best_v } else { out.value };
+                (sw_v + rescue) - (cur_v + 0.06)
+            };
+            if margin > 0.0 && best_partner.is_none_or(|(_, bm)| margin > bm) {
+                best_partner = Some((m, margin));
+            }
+        }
+        if let Some((m, margin)) = best_partner {
+            let mut pi = [0.0f32; spec::SCREEN_ACTIONS];
+            pi[spec::SCREEN_ACTIONS - 1] = 1.0;
+            let v_out = (if best_v.is_finite() { best_v } else { out.value }) + margin;
+            emit_screen_viz(spec::SCREEN_ACTIONS - 1, &q_scores, v_out, true);
+            return Some(CustomScreenDecision {
+                action: spec::SCREEN_ACTIONS - 1,
+                choice: CustomScreenChoice::Ok,
+                switch_to: Some(m),
+                pi_search: pi,
+                v_search: v_out,
+            });
+        }
+    }
+
+    if net.has_custom_screen_rerank() {
         use crate::net::{EXT_SCREEN_SENSOR_DIM, EXT_SCREEN_SENSOR_FLOATS};
         let me = side as usize;
         let other = side ^ 1;
@@ -5244,7 +5556,7 @@ pub fn decide_custom_screen_with_telemetry(
             scr_sensors[b0 + 13] = if is_form_btn { 1.0 } else if is_redeal { -1.0 } else { 0.0 };
             scr_sensors[b0 + 14] = if is_ok { 1.0 } else { 0.0 };
             scr_sensors[b0 + 15] = panel_gain;
-            // Extended pure-engine sensors (cols 16..24) exposed to DAG `screen_rerank`
+            // Extended pure-engine sensors (cols 16..24) exposed to DAG `custom_screen_rerank`
             scr_sensors[b0 + 16] = chips_fired_n;
             scr_sensors[b0 + 17] = chips_rem_n;
             scr_sensors[b0 + 18] = own_dmg_sim;
@@ -5273,6 +5585,7 @@ pub fn decide_custom_screen_with_telemetry(
         return Some(CustomScreenDecision {
             action: chosen_s,
             choice: action_to_custom_screen_choice(chosen_s, screen),
+            switch_to: None,
             pi_search: pi,
             v_search: v_out,
         });
@@ -5324,6 +5637,7 @@ pub fn decide_custom_screen_with_telemetry(
     Some(CustomScreenDecision {
         action: a,
         choice: action_to_custom_screen_choice(a, screen),
+        switch_to: None,
         pi_search: pi,
         v_search: v_out,
     })

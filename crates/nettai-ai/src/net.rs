@@ -1,7 +1,7 @@
 //! Pure data-driven DAG neural network runtime for `nettai-ai`.
 //!
 //! Zero hardcoded neural architectures live in Rust: every model graph
-//! (`fight_root`, `screen_root`, `leaf_eval`, `fight_rerank`, `screen_rerank`,
+//! (`fight_root`, `custom_screen_root`, `leaf_eval`, `fight_rerank`, `custom_screen_rerank`,
 //! `opp_predict`, `fight_prior`, `screen_prior`, `value_root`, `hp_delta`) is
 //! compiled directly from `.safetensors` metadata (`"graphs"`) via [`crate::dag`].
 //!
@@ -117,8 +117,19 @@ impl Network {
         let ours = spec::hash();
         need(get("spec_hash")? == ours, || format!("weights spec_hash {} != encoder {ours}", meta["spec_hash"]))?;
 
-        let defs: GraphBundleDef =
+        let mut defs: GraphBundleDef =
             serde_json::from_str(get("graphs")?).map_err(|e| format!("graphs JSON: {e}"))?;
+        // Backward-compatible aliases for already-published 0.38-r1..r4 weights.
+        if !defs.contains_key("custom_screen_root")
+            && let Some(g) = defs.remove("screen_root")
+        {
+            defs.insert("custom_screen_root".into(), g);
+        }
+        if !defs.contains_key("custom_screen_rerank")
+            && let Some(g) = defs.remove("screen_rerank")
+        {
+            defs.insert("custom_screen_rerank".into(), g);
+        }
         let (graphs, used) = GraphBundle::load(&defs, &file.tensors)?;
         for name in used {
             file.tensors.remove(&name);
@@ -127,7 +138,7 @@ impl Network {
             return Err(format!("unread tensor in weights: {extra}"));
         }
         need(graphs.has("fight_root"), || "weights graphs missing required 'fight_root'".into())?;
-        need(graphs.has("screen_root"), || "weights graphs missing required 'screen_root'".into())?;
+        need(graphs.has("custom_screen_root"), || "weights graphs missing required 'custom_screen_root'".into())?;
 
         let leaf_has_lt = meta
             .get("leaf_has_lt")
@@ -167,8 +178,8 @@ impl Network {
         self.graphs.has("fight_rerank")
     }
 
-    pub fn has_screen_rerank(&self) -> bool {
-        self.graphs.has("screen_rerank")
+    pub fn has_custom_screen_rerank(&self) -> bool {
+        self.graphs.has("custom_screen_rerank")
     }
 
     /// Opaque fight-root evaluation: internally runs `"fight_root"` and applies any embedded
@@ -195,7 +206,7 @@ impl Network {
         FightRootOut { fight, opp, value: out.value }
     }
 
-    /// Opaque custom-screen root evaluation: internally runs `"screen_root"` and any embedded
+    /// Opaque custom-screen root evaluation: internally runs `"custom_screen_root"` and any embedded
     /// `"screen_prior"` override without exposing graph structure to search.
     pub fn custom_screen_root(
         &self,
@@ -246,7 +257,7 @@ impl Network {
         sensors: &[f32; EXT_SCREEN_SENSOR_FLOATS],
         valid_mask: u32,
     ) -> Option<[f32; spec::SCREEN_ACTIONS]> {
-        self.eval_screen_rerank(obs, temporal, sensors, valid_mask)
+        self.eval_custom_screen_rerank(obs, temporal, sensors, valid_mask)
     }
 
     /// Execute a named DAG graph on `obs` + optional temporal history, sensors, summary, and leaf features.
@@ -437,7 +448,7 @@ impl Network {
         }
 
         if matches!(heads, Heads::CustomScreen | Heads::All)
-            && let Some(sg) = self.graphs.get("screen_root")
+            && let Some(sg) = self.graphs.get("custom_screen_root")
         {
             let res = self.exec_graph(sg, obs, &zero_t, None, None, None, None, &mut scratch.dag, |g, sc| {
                 let mut s_arr = [0.0f32; spec::SCREEN_ACTIONS];
@@ -544,15 +555,15 @@ impl Network {
         })
     }
 
-    /// Evaluate `"screen_rerank"` DAG on `[17, 24]` extended sensors + temporal history + optional leaf features.
-    pub fn eval_screen_rerank(
+    /// Evaluate `"custom_screen_rerank"` DAG on `[17, 24]` extended sensors + temporal history + optional leaf features.
+    pub fn eval_custom_screen_rerank(
         &self,
         obs: &Observation,
         temporal: &[f32; TEMPORAL_FLOATS],
         sensors: &[f32; EXT_SCREEN_SENSOR_FLOATS],
         valid_mask: u32,
     ) -> Option<[f32; spec::SCREEN_ACTIONS]> {
-        self.run_named_tls("screen_rerank", obs, temporal, None, Some((sensors, valid_mask)), None, |g, sc| {
+        self.run_named_tls("custom_screen_rerank", obs, temporal, None, Some((sensors, valid_mask)), None, |g, sc| {
             let s = g.output(sc, 0).as_slice();
             if s.len() < spec::SCREEN_ACTIONS {
                 return None;
@@ -733,7 +744,7 @@ mod tests {
                 ],
                 "outputs": [1, 2]
             },
-            "screen_root": {
+            "custom_screen_root": {
                 "inputs": ["general"],
                 "nodes": [
                     { "op": "linear", "src": 0, "weight": "s_w" }

@@ -609,6 +609,9 @@ pub struct ObservationExtras {
     /// When true (live single-match `AiController`), parallelize independent `custom_screen_micro_rollout`
     /// hands across CPU cores (bit-for-bit identical to sequential; kept false in multi-game training pools).
     pub parallel_custom_screen_sim: bool,
+    /// Set once a party switch has already been requested during this custom screen opening
+    /// so the controller never oscillates between two party members on the same screen.
+    pub switched_this_screen: bool,
 }
 
 impl Default for ObservationExtras {
@@ -625,6 +628,7 @@ impl Default for ObservationExtras {
             own_stationary_ticks: 0,
             memory: MatchMemory::default(),
             parallel_custom_screen_sim: false,
+            switched_this_screen: false,
         }
     }
 }
