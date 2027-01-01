@@ -36,15 +36,12 @@
 //! The element's wire form is a LEB128 head:
 //!
 //! ```text
-//! head & 1 == 0   a tick: head >> 1 = buttons (10 bits, in WIRE_ORDER) | switch << 10 (2 bits: the member
-//!                 + 1, 0 none) | microphone's level << 12 (2 bits) | choice << 14 (6 bits: the choice's
-//!                 `CustomScreenChoice::code`, 0 none: `PlayerTick::word`) | flags << 32
+//! head & 1 == 0   a tick: head >> 1 = its word (`PlayerTick::word`, as replays keep it) | flags << 32
 //! head & 1 == 1   head >> 1: 0 the round's end, 1 the match's end, 2 + d the sender's present delay d (0-255)
 //! ```
 
 use std::io::{self, Read, Write};
 
-use nettai_battle::input::Keys;
 use rennet::{read_svarint, read_uvarint, write_svarint, write_uvarint};
 
 /// The protocol's version: peers whose versions differ can't play together
@@ -140,25 +137,6 @@ pub enum Element {
     Delay(u8),
 }
 
-/// The buttons' order on the wire, lowest bit first: A, B and the
-/// directions (what a player holds most) in the six bits a one-byte tick
-/// has room for, then SELECT, START, R and L.
-pub const WIRE_ORDER: [Keys; 10] =
-    [Keys::A, Keys::B, Keys::RIGHT, Keys::LEFT, Keys::UP, Keys::DOWN, Keys::SELECT, Keys::START, Keys::R, Keys::L];
-
-/// The buttons as the wire orders them.
-pub fn buttons_to_wire(held: Keys) -> u16 {
-    WIRE_ORDER.iter().enumerate().fold(0, |w, (bit, &key)| w | ((held.contains(key) as u16) << bit))
-}
-
-/// The buttons from their wire order.
-pub fn buttons_from_wire(wire: u16) -> Keys {
-    WIRE_ORDER.iter().enumerate().fold(Keys::empty(), |held, (bit, &key)| if wire & (1 << bit) != 0 { held | key } else { held })
-}
-
-/// The buttons a tick carries (the GBA's ten), in a tick's word.
-pub const BUTTONS: u16 = Keys::BUTTONS.bits();
-
 /// Where a tick's flags go in its head (past the word's 32 bits).
 const FLAGS_AT: u32 = 32;
 
@@ -171,7 +149,7 @@ impl rennet::Codec for Element {
     fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {
         match *self {
             Element::Tick { word, flags } => {
-                let value = buttons_to_wire(Keys::from_bits_retain(word as u16 & BUTTONS)) as u64 | ((word & !(BUTTONS as u32)) as u64) | (flags as u64) << FLAGS_AT;
+                let value = word as u64 | (flags as u64) << FLAGS_AT;
                 write_uvarint(w, value << 1)
             }
             Element::RoundEnd => write_uvarint(w, ROUND_END << 1 | 1),
@@ -199,7 +177,7 @@ impl rennet::Codec for Element {
         let kind = head >> 1;
         let element = if head & 1 == 0 {
             let flags = u8::try_from(kind >> FLAGS_AT).map_err(|_| invalid("tick flags out of range"))?;
-            Element::Tick { word: buttons_from_wire(kind as u16 & BUTTONS).bits() as u32 | (kind as u32 & !(BUTTONS as u32)), flags }
+            Element::Tick { word: kind as u32, flags }
         } else {
             match kind {
                 ROUND_END => Element::RoundEnd,
@@ -264,6 +242,7 @@ pub(crate) fn invalid(msg: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nettai_battle::input::Keys;
     use nettai_battle::{PlayerTick, CustomScreenChoice};
     use rennet::Codec;
 
@@ -273,19 +252,15 @@ mod tests {
         out
     }
 
+    fn held(keys: Keys) -> u32 {
+        PlayerTick::buttons(keys).word()
+    }
+
     fn roundtrip(e: Element) {
         let b = bytes(e);
         let mut r = &b[..];
         assert_eq!(Element::decode(&mut r).unwrap(), Some(e), "{b:02x?}");
         assert!(r.is_empty(), "{e:?} left {r:02x?}");
-    }
-
-    #[test]
-    fn the_wire_order_is_a_permutation() {
-        for held in (0..=BUTTONS).map(Keys::from_bits_retain) {
-            assert_eq!(buttons_from_wire(buttons_to_wire(held)), held);
-        }
-        assert_eq!(buttons_to_wire(Keys::A | Keys::B | Keys::RIGHT | Keys::LEFT | Keys::UP | Keys::DOWN), 0x3F);
     }
 
     /// Ticks with A, B and the directions are a byte, other buttons or a
@@ -294,18 +269,18 @@ mod tests {
     #[test]
     fn element_sizes() {
         assert_eq!(bytes(Element::Tick { word: 0, flags: 0 }), [0x00]);
-        assert_eq!(bytes(Element::Tick { word: (Keys::A).bits() as u32, flags: 0 }), [0x02]);
-        assert_eq!(bytes(Element::Tick { word: (Keys::DOWN | Keys::LEFT | Keys::B).bits() as u32, flags: 0 }).len(), 1);
-        assert_eq!(bytes(Element::Tick { word: (Keys::L).bits() as u32, flags: 0 }).len(), 2);
-        assert_eq!(bytes(Element::Tick { word: BUTTONS as u32, flags: 1 }).len(), 5);
-        assert_eq!(bytes(Element::Tick { word: BUTTONS as u32, flags: 0xFF }).len(), 6);
+        assert_eq!(bytes(Element::Tick { word: held(Keys::A), flags: 0 }), [0x02]);
+        assert_eq!(bytes(Element::Tick { word: held(Keys::DOWN | Keys::LEFT | Keys::B), flags: 0 }).len(), 1);
+        assert_eq!(bytes(Element::Tick { word: held(Keys::L), flags: 0 }).len(), 2);
+        assert_eq!(bytes(Element::Tick { word: held(Keys::BUTTONS), flags: 1 }).len(), 5);
+        assert_eq!(bytes(Element::Tick { word: held(Keys::BUTTONS), flags: 0xFF }).len(), 6);
         for (mic, len) in [(1, 2), (2, 3), (PlayerTick::LOUDEST, 3)] {
             assert_eq!(bytes(Element::Tick { word: PlayerTick { mic, ..PlayerTick::buttons(Keys::empty()) }.word(), flags: 0 }).len(), len);
         }
         assert_eq!(bytes(Element::Tick { word: 1 << 10, flags: 0 }).len(), 2);
         let choice = |c: CustomScreenChoice| PlayerTick { choice: Some(c), ..PlayerTick::buttons(Keys::empty()) }.word();
         assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Ok), flags: 0 }).len(), 3);
-        assert_eq!(bytes(Element::Tick { word: Keys::A.bits() as u32 | choice(CustomScreenChoice::Release(11)), flags: 0 }).len(), 3);
+        assert_eq!(bytes(Element::Tick { word: held(Keys::A) | choice(CustomScreenChoice::Release(11)), flags: 0 }).len(), 3);
         assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Unpick(4)), flags: 0 }).len(), 3);
         let most = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic: PlayerTick::LOUDEST, choice: Some(CustomScreenChoice::Release(11)) };
         assert_eq!(bytes(Element::Tick { word: most.word(), flags: 0 }).len(), 3);
@@ -324,7 +299,7 @@ mod tests {
         let ok = PlayerTick { choice: Some(CustomScreenChoice::Ok), ..PlayerTick::buttons(Keys::empty()) }.word();
         let release = PlayerTick { choice: Some(CustomScreenChoice::Release(11)), ..PlayerTick::buttons(Keys::empty()) }.word();
         for word in
-            [0, Keys::A.bits() as u32, (Keys::START | Keys::L).bits() as u32, BUTTONS as u32, u32::MAX, Keys::A.bits() as u32 | 1 << 10, 0xFF << 12, ok, ok | 0xFF << 12 | Keys::B.bits() as u32, release]
+            [0, held(Keys::A), held(Keys::START | Keys::L), held(Keys::BUTTONS), u32::MAX, held(Keys::A) | 1 << 10, 0xFF << 12, ok, ok | 0xFF << 12 | held(Keys::B), release]
         {
             for flags in [0, 1, 0x7F, 0xFF] {
                 roundtrip(Element::Tick { word, flags });
@@ -350,7 +325,7 @@ mod tests {
             300,
             298,
             Meta { tick_advantage: -2 },
-            vec![Element::Tick { word: (Keys::A).bits() as u32, flags: 0 }, Element::RoundEnd, Element::Tick { word: 0, flags: 0 }],
+            vec![Element::Tick { word: held(Keys::A), flags: 0 }, Element::RoundEnd, Element::Tick { word: 0, flags: 0 }],
         );
         let b = f.to_vec();
         // base 300 (two bytes), ack -2 from it, advantage -2, three one-byte elements.

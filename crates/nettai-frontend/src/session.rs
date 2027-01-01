@@ -188,13 +188,13 @@ impl Session {
         // set is over.
         let after = self.driver.round_ended(&self.battle);
         if let Some(r) = &mut self.recorder {
-            let (round_ended, set_ended) = match &after {
-                Some(After::Round(_)) => (true, false),
-                Some(After::Over(_)) => (true, true),
-                _ => (false, false),
+            let mark = match &after {
+                Some(After::Round(_)) => nettai_replay::Mark::RoundEnded(self.battle.digest()),
+                Some(After::Over(_)) => nettai_replay::Mark::SetEnded(self.battle.digest()),
+                _ if r.digest_due() => nettai_replay::Mark::Check(self.battle.digest()),
+                _ => nettai_replay::Mark::None,
             };
-            let digest = (round_ended || r.digest_due()).then(|| self.battle.digest());
-            r.tick(&nettai_replay::Tick { inputs: step.input.map(|p| p.word()), input_delays: self.driver.input_delays(), digest, round_ended, set_ended });
+            r.tick(&nettai_replay::Tick { inputs: step.input.map(|p| p.word()), input_delays: self.driver.input_delays(), mark });
         }
         match after {
             None => {}

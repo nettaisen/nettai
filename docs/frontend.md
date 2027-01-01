@@ -2891,7 +2891,7 @@ log:
 | `ReadError::NotAReplay` | the bytes aren't a replay's |
 | `ReadError::OtherLayout { layout }` | a replay of another format version: another version of nettai's |
 | `ReadError::Damaged(why)` | a replay of this layout that no writer writes (cut inside its head, a value none holds) |
-| `Refused::OtherVersion(why)` | made on another engine or other content, or its match makes another first battle here |
+| `Refused::OtherVersion(why)` | made on another engine or other content |
 | `Refused::OtherGame { replay, here }` | of another game than the content given |
 | `Refused::BadMatch(why)` | its match doesn't read or breaks the rules: a damaged or changed file |
 | `Refused::NoSide(side)` | asked to be shown from a side a match doesn't have |
@@ -3080,35 +3080,33 @@ memory in proportion.
 nettai-replay holds the format alone and runs no engine:
 
 ```text
-file   := "NTRP", format version (string), head, info, match, input
-head   := "HEAD", length (u32), engine version (string), game (string),
-          content version (string), the first battle's digest before any tick (u64)
-info   := "INFO", length (u32), when (u64: unix seconds), the side that
-          recorded (a byte), a byte that says nothing (1),
-          open setups (a byte: 0 no, 1 yes), the players' names by side
+file   := "NTRP", format version (string), head, info, match, then a record per tick
+          to the end of the file
+head   := engine version (string), game (string), content version (string)
+info   := when (u64: unix seconds), flags (a byte), the players' names by side
           (two strings)
-match  := "MTCH", length (u32), the match in nettai-match's binary
-input  := "TICK", then a record per tick to the end of the file
+flags  := bit 0: the side that recorded, bit 1: open setups; the others are 0
+match  := length (u32), the match in nettai-match's binary
 record := control (a byte), then what its bits announce, in their order:
           bit 0: side 0's input (LEB128) follows, bit 1: side 1's,
-          bit 5: side 0's input delay (a byte) follows, bit 6: side 1's,
-          bit 2: the battle's digest after the tick (u64) follows,
-          bit 3: a round ended on the tick (a digest always comes with it),
-          bit 4: the set ended on it (a round did too; nothing comes after);
-          bit 7 is 0
+          bit 2: side 0's input delay (a byte) follows, bit 3: side 1's,
+          bits 4 and 5: the tick's mark: 0 none, 1 a check, 2 a round ended,
+          3 the set ended (a round did too; nothing comes after); the battle's
+          digest after the tick (u64) follows each but none;
+          bits 6 and 7 are 0
 string := length (LEB128), UTF-8
 ```
 
 Numbers are little-endian; a side's input is written when it changes
 (nothing held before the first tick, carried across a round's end); a digest
-is kept every 60 ticks of the set and at each round's end (the reader takes
+is kept every 60 ticks of the set, from its first, and at each round's end (the reader takes
 any). A tick that changes nothing is one byte: a three-minute round is about
 15 KB. The format version is the container's; what a match
 holds is pinned by the content's major and minor version, nothing else. A file of another major or minor format version
 is refused as another version's (`ReadError::OtherLayout`). A replay whose
-match makes another first battle than it recorded is refused
-(`Refused::OtherVersion`), as any is once the engine or the content has moved
-on.
+match makes another battle than it recorded differs on its first tick
+(`Player::diverged`); one is refused (`Refused::OtherVersion`) once the engine
+or the content has moved on.
 
 **The match** (nettai-match's `binary`, which the netplay offer uses too) is
 read against the content the head names: definitions by their handles (the

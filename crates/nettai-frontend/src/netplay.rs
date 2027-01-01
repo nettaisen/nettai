@@ -276,8 +276,12 @@ impl Observer<StandInBattle> for Watch {
         let ended = self.end.as_ref().is_some_and(|(f, _)| *f == frame);
         if let Some(r) = &mut self.record {
             let due = ended || crate::replay::digest_due(r.before + frame as u64);
-            let digest = r.digests.remove(&frame).filter(|_| due);
-            r.settled.push(nettai_replay::Tick { inputs: inputs.map(|&w| w), input_delays: [0; 2], digest, round_ended: ended, set_ended: false });
+            let mark = match r.digests.remove(&frame).filter(|_| due) {
+                Some(d) if ended => nettai_replay::Mark::RoundEnded(d),
+                Some(d) => nettai_replay::Mark::Check(d),
+                None => nettai_replay::Mark::None,
+            };
+            r.settled.push(nettai_replay::Tick { inputs: inputs.map(|&w| w), input_delays: [0; 2], mark });
             r.frames.push(frame);
         }
         if ended {
@@ -524,8 +528,10 @@ impl<C: Channel> NetPlayer<C> {
                 match after {
                     After::Over(result) => {
                         self.over = Some(result);
-                        if let Some(t) = last {
-                            t.set_ended = true;
+                        if let Some(t) = last
+                            && let nettai_replay::Mark::RoundEnded(d) = t.mark
+                        {
+                            t.mark = nettai_replay::Mark::SetEnded(d);
                         }
                     }
                     After::Round(battle) => {
@@ -548,8 +554,10 @@ impl<C: Channel> NetPlayer<C> {
                     // alike (a recording marks no end: the set goes no
                     // further).
                     After::Stopped(why) => {
-                        if let Some(t) = last {
-                            t.round_ended = false;
+                        if let Some(t) = last
+                            && let nettai_replay::Mark::RoundEnded(d) = t.mark
+                        {
+                            t.mark = nettai_replay::Mark::Check(d);
                         }
                         self.take_sound(&mut ran.sound);
                         return Err(Stop::new(StopReason::Internal, format!("engine stopped at {}: {why}", self.position())));

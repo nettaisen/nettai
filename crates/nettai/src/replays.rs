@@ -611,7 +611,7 @@ mod tests {
 
     /// A replay that says nothing but when it was played.
     fn replay(when: u64) -> Replay {
-        let head = nettai_replay::Head { engine: String::new(), game: "a-game".into(), content: String::new(), start: 0 };
+        let head = nettai_replay::Head { engine: String::new(), game: "a-game".into(), content: String::new() };
         Replay { head, match_bytes: Vec::new(), info: Info { when, ..Info::of(0) }, ticks: Vec::new(), end: End::Open }
     }
 

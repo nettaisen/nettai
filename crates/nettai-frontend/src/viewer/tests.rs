@@ -695,7 +695,7 @@ fn a_recorded_start_asks_a_viewer_for_nothing() {
         Keys::START
     });
     let length = ticks as u32;
-    assert!(pressed.len() >= 6 && pressed.iter().all(|&t| replay.ticks[t as usize].inputs[0] & Keys::START.bits() as u32 != 0), "{pressed:?}");
+    assert!(pressed.len() >= 6 && pressed.iter().all(|&t| nettai_battle::PlayerTick::from_word(replay.ticks[t as usize].inputs[0]).held.contains(Keys::START)), "{pressed:?}");
     // A player playing it straight is asked again, once a press.
     let driver = ReplayPlayer::new(&content, &replay, Some(0)).unwrap();
     let mut p = Player::with(graphics(&content, 0x001F).renderer(Enhancements::NONE, None), None, None, Box::new(driver));

@@ -6,8 +6,8 @@
 //!
 //! A replay holds the match (nettai-match's binary) and each tick's
 //! buttons by side, and marks the ticks a round and the set ended on; the
-//! battle's digest is kept every [`DIGEST_EVERY`] ticks of the set and at
-//! each round's end, and of the first battle before any tick. Playing one
+//! battle's digest is kept every [`DIGEST_EVERY`] ticks of the set, from
+//! its first, and at each round's end. Playing one
 //! back makes the set again from those: a digest or a mark that differs is
 //! a difference from the recording ([`crate::Player::diverged`]).
 //!
@@ -23,7 +23,7 @@ use nettai_battle::custom::Layer;
 use nettai_battle::{Battle, BattleResult, PlayerTick, RoundEnd, TickInput};
 use nettai_match::{After, Match, Set};
 // (What a host reads of a replay, without naming nettai-replay.)
-pub use nettai_replay::{End, Info, Mismatch, ReadError, Replay, Tick};
+pub use nettai_replay::{End, Info, Mark, Mismatch, ReadError, Replay, Tick};
 use nettai_replay::{Head, Writer};
 
 use crate::driver::{Driver, Place, Step};
@@ -39,9 +39,11 @@ pub const EXTENSION: &str = "nettaireplay";
 pub const DIGEST_EVERY: u64 = 60;
 
 /// Whether a recording keeps the battle's digest after the set's tick
-/// `tick` (counted from 0, through every round): every [`DIGEST_EVERY`]th.
+/// `tick` (counted from 0, through every round): every
+/// [`DIGEST_EVERY`]th from the first, so that a match that makes another
+/// battle here than the one recorded is told on its first tick.
 pub fn digest_due(tick: u64) -> bool {
-    (tick + 1) % DIGEST_EVERY == 0
+    tick % DIGEST_EVERY == 0
 }
 
 /// A set being recorded: the replay being written, a tick at a time.
@@ -60,12 +62,11 @@ impl Recorder {
     /// gets the replay's head, match and `info` at once and each tick as
     /// it is played.
     pub fn new(out: Box<dyn Write + Send>, content: &Arc<Content>, m: &Match, info: &Info) -> Result<Recorder, String> {
-        let seed = m.seed.ok_or("a recorded match states its seed")?;
+        m.seed.ok_or("a recorded match states its seed")?;
         let head = Head {
             engine: ENGINE.to_string(),
             game: content.game().to_string(),
             content: content.version().to_string(),
-            start: Set::of(content, m, seed).start().digest(),
         };
         let bytes = nettai_match::binary::match_bytes(content, m)?;
         let writer = Writer::new(out, &head, &bytes, info).map_err(|e| format!("can't write the replay: {e}"))?;
@@ -133,9 +134,7 @@ pub enum Refused {
     /// It is a replay of another game than the content's.
     OtherGame { replay: String, here: String },
     /// It was made by another version of nettai: on another engine or
-    /// other content, or its match makes another first battle here than
-    /// the one it recorded (an engine that differs under the same
-    /// version).
+    /// other content.
     OtherVersion(String),
     /// Its match doesn't read, or breaks the game's rules: a file that
     /// was damaged or changed.
@@ -189,9 +188,9 @@ pub struct ReplayPlayer {
 
 /// The set a replay plays on `content`: its match, read and checked, from
 /// its seed. Refused: a replay of another engine, game or content, a match
-/// that doesn't read or that the checks refuse, and a first battle other
-/// than the recording's. (What a host makes ready before it opens the
-/// replay: `crate::preload::Preload::new` takes the set.)
+/// that doesn't read or that the checks refuse. (What a host makes ready
+/// before it opens the replay: `crate::preload::Preload::new` takes the
+/// set.)
 pub fn set_of(content: &Arc<Content>, replay: &Replay) -> Result<Set, Refused> {
     replay.head.require(ENGINE, content.game(), &content.version().to_string())?;
     let m = nettai_match::binary::read_match(content, &replay.match_bytes).map_err(|e| Refused::BadMatch(format!("the replay's match doesn't read: {e}")))?;
@@ -199,15 +198,7 @@ pub fn set_of(content: &Arc<Content>, replay: &Replay) -> Result<Set, Refused> {
     if !problems.is_empty() {
         return Err(Refused::BadMatch(format!("the replay's match breaks the rules: {}", problems.join("; "))));
     }
-    let set = Set::of(content, &m, m.seed.expect("a replay's match states its seed"));
-    let start = set.start().digest();
-    if start != replay.head.start {
-        return Err(Refused::OtherVersion(format!(
-            "the replay's match makes another battle on this engine (its first battle's digest {start:016x}, the recording's {:016x})",
-            replay.head.start
-        )));
-    }
-    Ok(set)
+    Ok(Set::of(content, &m, m.seed.expect("a replay's match states its seed")))
 }
 
 impl ReplayPlayer {
@@ -283,7 +274,7 @@ impl Driver for ReplayPlayer {
         let t = self.last();
         let tick = self.at - 1;
         let mut out = Vec::new();
-        if let Some(d) = t.digest {
+        if let Some(d) = t.mark.digest() {
             let ours = simulation_digest(b, self.local_side);
             if ours != d {
                 out.push(format!("the battle's digest after tick {tick} is {ours:016x}, the recording's {d:016x}"));
@@ -291,13 +282,13 @@ impl Driver for ReplayPlayer {
         }
         let ended = matches!(b.round_end(), Some(RoundEnd::NextRound { .. } | RoundEnd::Over(_)));
         let over = matches!(b.round_end(), Some(RoundEnd::Over(_)));
-        match (t.round_ended, ended) {
+        match (t.mark.round_ended(), ended) {
             (true, false) => out.push(format!("the recording's round {} ends on tick {tick}; the battle's goes on", self.round)),
             (false, true) => out.push(format!("round {} ends on tick {tick}; the recording's goes on", self.round)),
-            _ if t.set_ended != over && ended => out.push(format!(
+            _ if t.mark.set_ended() != over && ended => out.push(format!(
                 "the set {} on tick {tick}; the recording's {}",
                 if over { "ends" } else { "goes on" },
-                if t.set_ended { "ends" } else { "goes on" }
+                if t.mark.set_ended() { "ends" } else { "goes on" }
             )),
             _ => {}
         }
@@ -305,7 +296,7 @@ impl Driver for ReplayPlayer {
     }
 
     fn round_ended(&mut self, b: &Battle) -> Option<After> {
-        if !self.last().round_ended {
+        if !self.last().mark.round_ended() {
             return None;
         }
         let mut after = self.set.after(b, self.viewer)?;
@@ -558,7 +549,7 @@ pub(crate) mod tests {
         for (content, game) in [(nettai_match::testing::exe6_content(), "exe6"), (nettai_match::testing::exe5_content(), "exe5")] {
             let (replay, ticks) = recorded(&content, game);
             assert_eq!((replay.end, replay.ticks.len() as u64, replay.rounds().len()), (End::Set, ticks, 2), "{game}");
-            assert!(replay.ticks.iter().filter(|t| t.digest.is_some()).count() as u64 >= ticks / DIGEST_EVERY, "{game}");
+            assert!(replay.ticks.iter().filter(|t| t.mark.digest().is_some()).count() as u64 >= ticks / DIGEST_EVERY, "{game}");
             let m = nettai_match::binary::read_match(&content, &replay.match_bytes).unwrap();
             let set = Set::of(&content, &m, m.seed.unwrap());
             let mut b = set.start();
@@ -566,11 +557,11 @@ pub(crate) mod tests {
             for (i, t) in replay.ticks.iter().enumerate() {
                 let TickInput { players, events } = nettai_netplay::standin::tick_input(&b, t.inputs);
                 b.tick(&players, events);
-                assert_eq!(t.round_ended, b.round_end().is_some(), "{game}: tick {i}");
-                if let Some(d) = t.digest {
+                assert_eq!(t.mark.round_ended(), b.round_end().is_some(), "{game}: tick {i}");
+                if let Some(d) = t.mark.digest() {
                     assert_eq!(b.digest(), d, "{game}: tick {i}");
                 }
-                if t.round_ended {
+                if t.mark.round_ended() {
                     ends.push(i);
                     if let Some(After::Round(next)) = set.after(&b, 0) {
                         b = *next;
@@ -799,9 +790,8 @@ pub(crate) mod tests {
         let other_game = ReplayPlayer::new(&five, &replay, None).err().unwrap();
         assert_eq!(other_game, Refused::OtherGame { replay: "exe6".into(), here: "exe5".into() });
         assert_eq!(other_game.to_string(), "the replay is of exe6, not exe5");
-        // Another version's: the content's minor version, the
-        // engine's, or a first battle that isn't the recording's.
-        let changes: [fn(&mut Replay); 3] = [|r| r.head.content = "999.0.0".into(), |r| r.head.engine = "999.0.0".into(), |r| r.head.start ^= 1];
+        // Another version's: the content's minor version or the engine's.
+        let changes: [fn(&mut Replay); 2] = [|r| r.head.content = "999.0.0".into(), |r| r.head.engine = "999.0.0".into()];
         for change in changes {
             let mut other = replay.clone();
             change(&mut other);
@@ -813,9 +803,11 @@ pub(crate) mod tests {
         patched.head.content = format!("{}.99", content.series());
         patched.head.engine = format!("{}.99", nettai_replay::line(ENGINE));
         assert!(ReplayPlayer::new(&content, &patched, None).is_ok());
+        // (A match that makes another battle than the recorded one is told on its first tick.)
         let mut moved = replay.clone();
-        moved.head.start ^= 1;
-        assert!(play_out(&content, &moved).unwrap_err().to_string().starts_with("the replay's match makes another battle on this engine"));
+        let Mark::Check(d) = moved.ticks[0].mark else { panic!("the first tick's digest is kept") };
+        moved.ticks[0].mark = Mark::Check(d ^ 1);
+        assert!(play_out(&content, &moved).unwrap().diverged.unwrap().contains("the battle's digest after tick 0"));
         let mut cut_match = replay.clone();
         cut_match.match_bytes.truncate(3);
         assert!(matches!(ReplayPlayer::new(&content, &cut_match, None).err().unwrap(), Refused::BadMatch(_)));

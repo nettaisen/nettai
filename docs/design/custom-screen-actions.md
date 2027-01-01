@@ -149,7 +149,7 @@ sends `unpick`, `unchoose` and `release`.
   cursors (the viewer, the both-sides spectator view, video export), so it also records each side's local layer as a
   presentation track: the cursor, the hovered chip, an open description or list, on the ticks they change. Not in
   the digest; the viewer's seek keyframes keep the layer's state as they keep the HUD's. *As built (A):* the track
-  is each side's input delay (`Tick::input_delays`, control bits 5 and 6, written when it changes), and the viewer runs
+  is each side's input delay (`Tick::input_delays`, a byte written when it changes), and the viewer runs
   each side's layer again from its words' buttons, the word that landed `delay` ticks on; a netplay peer learns the
   other's delay from a marker in its stream (`protocol::Element::Delay`) and records both. *As built (B2):* the
   words carry the pointer's gestures (above), and the replay's driver gives each side's layer the gesture, the

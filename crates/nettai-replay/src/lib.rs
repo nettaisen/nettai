@@ -8,37 +8,34 @@
 //! tick's input, both players' by side. The simulation is a function of
 //! those alone, so playing them back makes the set again, round by round
 //! (the next round is made from the round before and the match). Nothing
-//! it makes is kept (who won a round or the set, the score), but for two
-//! marks, the ticks a round and the set ended on, which a reader may go by
-//! without playing, and the battle's digest every so often, which a
-//! playback compares to tell it reproduces. A replay plays only on the
+//! it makes is kept (who won a round or the set, the score), but for the
+//! ticks a round and the set ended on, which a reader may go by without
+//! playing, and the battle's digest every so often, which a playback
+//! compares to tell it reproduces ([`Mark`]). A replay plays only on the
 //! content and an engine of the same minor versions as it was made with (a
 //! patch release of either plays it: [`line`]): the head names them, and a player
 //! refuses another's ([`Head::require`]).
 //!
 //! ```text
-//! file   := "NTRP", format version (string), head, info, match, input
-//! head   := "HEAD", length (u32), engine version (string), game (string),
-//!           content version (string), the first battle's digest before any tick (u64)
-//! info   := "INFO", length (u32), when (u64: unix seconds), the side that
-//!           recorded (a byte: 0, 1), a byte that says nothing (1), open
-//!           setups (a byte: 0 no, 1 yes), the players' names by side
-//!           (two strings)
-//! match  := "MTCH", length (u32), the match in nettai-match's binary
-//! input  := "TICK", then a record per tick to the end of the file
+//! file   := "NTRP", format version (string), head, info, match, then a record per tick to the
+//!           end of the file
+//! head   := engine version (string), game (string), content version (string)
+//! info   := when (u64: unix seconds), flags (a byte), the players' names by side (two strings)
+//! flags  := bit 0: the side that recorded, bit 1: open setups; the others are 0
+//! match  := length (u32), the match in nettai-match's binary
 //! record := control (a byte), then what its bits announce, in their order:
 //!           bit 0: side 0's input (LEB128) follows, bit 1: side 1's,
-//!           bit 5: side 0's input delay (a byte) follows, bit 6: side 1's,
-//!           bit 2: the battle's digest after the tick (u64) follows,
-//!           bit 3: a round ended on the tick (a digest always comes with it),
-//!           bit 4: the set ended on it (a round did too; nothing comes after);
-//!           bit 7 is 0
+//!           bit 2: side 0's input delay (a byte) follows, bit 3: side 1's,
+//!           bits 4 and 5: the tick's mark: 0 none, 1 a check, 2 a round ended, 3 the set ended
+//!           (a round did too; nothing comes after); the battle's digest after the tick (u64)
+//!           follows each but none;
+//!           bits 6 and 7 are 0
 //! string := length (LEB128), UTF-8
 //! ```
 //!
 //! Numbers are little-endian. A side's input is its tick's word
-//! (`nettai_battle::PlayerTick::word`, 20 bits): the GBA's buttons in the
-//! low ten bits, the party switch request in bits 10 and 11 (the member +
+//! (`nettai_battle::PlayerTick::word`, 20 bits): the ten buttons in the
+//! low ten bits (as netplay sends them), the party switch request in bits 10 and 11 (the member +
 //! 1, 0 none), the microphone's level (0 to 3) in bits 12 and 13, and
 //! in bits 14 to 19 the custom screen's choice (its `CustomScreenChoice::code`, 0
 //! none). It is written as LEB128 (one byte for A, B and the directions,
@@ -105,8 +102,7 @@ pub fn line(version: &str) -> &str {
     }
 }
 
-/// What a replay is played on: the engine, the game and its content, and
-/// the battle they make before any tick.
+/// What a replay is played on: the engine, the game and its content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Head {
     /// The engine's version.
@@ -115,10 +111,6 @@ pub struct Head {
     pub game: String,
     /// The game's content's version (`1.0.2`), as its manifest states it.
     pub content: String,
-    /// The digest of the set's first battle before any tick: a player
-    /// compares it before playing, so a match that makes another battle on
-    /// this engine is told from a simulation that goes another way later.
-    pub start: u64,
 }
 
 impl Head {
@@ -135,10 +127,13 @@ impl Head {
         if line(&layout) != line(VERSION) {
             return None;
         }
-        let mut h = b.section(b"HEAD", "head").ok()?;
-        let head = Head { engine: h.string().ok()?, game: h.string().ok()?, content: h.string().ok()?, start: h.u64().ok()? };
-        h.done().ok()?;
-        Some(head)
+        Head::take(&mut b).ok()
+    }
+
+    /// A head from where it starts.
+    fn take(b: &mut Bytes) -> Result<Head, String> {
+        b.what = "head";
+        Ok(Head { engine: b.string()?, game: b.string()?, content: b.string()? })
     }
 
     /// That a replay of this head plays on `engine`'s build of `game`'s
@@ -226,12 +221,52 @@ pub struct Tick {
     /// tick `u` is the word that landed on tick `u + delay` (the crate's
     /// docs).
     pub input_delays: [u8; 2],
+    pub mark: Mark,
+}
+
+/// What a recording marks of a tick, each with the battle's digest after
+/// it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    /// Nothing: most ticks.
+    #[default]
+    None,
+    /// The digest alone, taken every so often.
+    Check(u64),
+    /// A round of the set ended on this tick, and another comes.
+    RoundEnded(u64),
+    /// The set ended on this tick, with its last round.
+    SetEnded(u64),
+}
+
+impl Mark {
     /// The battle's digest after the tick, where it was taken.
-    pub digest: Option<u64>,
-    /// A round of the set ended on this tick (its digest is taken).
-    pub round_ended: bool,
-    /// The set ended on this tick (a round did too).
-    pub set_ended: bool,
+    pub fn digest(self) -> Option<u64> {
+        match self {
+            Mark::None => None,
+            Mark::Check(d) | Mark::RoundEnded(d) | Mark::SetEnded(d) => Some(d),
+        }
+    }
+
+    /// A round ended on the tick, the set's last one too.
+    pub fn round_ended(self) -> bool {
+        matches!(self, Mark::RoundEnded(_) | Mark::SetEnded(_))
+    }
+
+    /// The set ended on the tick.
+    pub fn set_ended(self) -> bool {
+        matches!(self, Mark::SetEnded(_))
+    }
+
+    /// Its number in a record's control byte.
+    fn code(self) -> u8 {
+        match self {
+            Mark::None => 0,
+            Mark::Check(_) => 1,
+            Mark::RoundEnded(_) => 2,
+            Mark::SetEnded(_) => 3,
+        }
+    }
 }
 
 /// How a replay's input ends.
@@ -260,12 +295,15 @@ pub struct Replay {
 
 const INPUT_0: u8 = 1 << 0;
 const INPUT_1: u8 = 1 << 1;
-const DIGEST: u8 = 1 << 2;
-const ROUND_ENDED: u8 = 1 << 3;
-const SET_ENDED: u8 = 1 << 4;
-const INPUT_DELAY_0: u8 = 1 << 5;
-const INPUT_DELAY_1: u8 = 1 << 6;
-const KNOWN: u8 = INPUT_0 | INPUT_1 | DIGEST | ROUND_ENDED | SET_ENDED | INPUT_DELAY_0 | INPUT_DELAY_1;
+const INPUT_DELAY_0: u8 = 1 << 2;
+const INPUT_DELAY_1: u8 = 1 << 3;
+/// Where the mark's number ([`Mark::code`]) is, two bits.
+const MARK_SHIFT: u32 = 4;
+const KNOWN: u8 = INPUT_0 | INPUT_1 | INPUT_DELAY_0 | INPUT_DELAY_1 | 3 << MARK_SHIFT;
+
+/// The info's flags.
+const SIDE: u8 = 1 << 0;
+const OPEN_SETUPS: u8 = 1 << 1;
 
 // ---- Writing ------------------------------------------------------------------
 
@@ -287,43 +325,28 @@ impl<W: Write> Writer<W> {
     pub fn new(mut out: W, head: &Head, match_bytes: &[u8], info: &Info) -> io::Result<Writer<W>> {
         let mut b = MAGIC.to_vec();
         string(&mut b, VERSION);
-        let mut h = Vec::new();
-        string(&mut h, &head.engine);
-        string(&mut h, &head.game);
-        string(&mut h, &head.content);
-        h.extend_from_slice(&head.start.to_le_bytes());
-        section(&mut b, b"HEAD", &h);
-        let mut i = info.when.to_le_bytes().to_vec();
-        i.push(info.side);
-        // (It says nothing: a file without it is another format, which would refuse every replay there is.)
-        i.push(1);
-        i.push(info.open_setups as u8);
+        string(&mut b, &head.engine);
+        string(&mut b, &head.game);
+        string(&mut b, &head.content);
+        b.extend_from_slice(&info.when.to_le_bytes());
+        b.push(if info.side == 1 { SIDE } else { 0 } | if info.open_setups { OPEN_SETUPS } else { 0 });
         for name in &info.names {
-            string(&mut i, name);
+            string(&mut b, name);
         }
-        section(&mut b, b"INFO", &i);
-        section(&mut b, b"MTCH", match_bytes);
-        b.extend_from_slice(b"TICK");
+        b.extend_from_slice(&(match_bytes.len() as u32).to_le_bytes());
+        b.extend_from_slice(match_bytes);
         out.write_all(&b)?;
         out.flush()?;
         Ok(Writer { out, inputs: [0; 2], input_delays: [0; 2], ended: false })
     }
 
     /// The next tick, written and flushed. Refused (nothing written): a
-    /// tick after the set's end, a round's end without its digest, the
-    /// set's end without a round's.
+    /// tick after the set's end.
     pub fn tick(&mut self, t: &Tick) -> io::Result<()> {
-        let invalid = |why: &str| Err(io::Error::new(io::ErrorKind::InvalidInput, why.to_string()));
         if self.ended {
-            return invalid("a tick after the set's end");
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "a tick after the set's end"));
         }
-        if t.round_ended && t.digest.is_none() {
-            return invalid("a round's end without its digest");
-        }
-        if t.set_ended && !t.round_ended {
-            return invalid("the set's end without a round's");
-        }
-        let mut control = 0;
+        let mut control = t.mark.code() << MARK_SHIFT;
         let mut rest = Vec::with_capacity(16);
         for side in 0..2 {
             if t.inputs[side] != self.inputs[side] {
@@ -337,18 +360,16 @@ impl<W: Write> Writer<W> {
                 rest.push(t.input_delays[side]);
             }
         }
-        if let Some(d) = t.digest {
-            control |= DIGEST;
+        if let Some(d) = t.mark.digest() {
             rest.extend_from_slice(&d.to_le_bytes());
         }
-        control |= if t.round_ended { ROUND_ENDED } else { 0 } | if t.set_ended { SET_ENDED } else { 0 };
         let mut record = vec![control];
         record.extend_from_slice(&rest);
         self.out.write_all(&record)?;
         self.out.flush()?;
         self.inputs = t.inputs;
         self.input_delays = t.input_delays;
-        self.ended = t.set_ended;
+        self.ended = t.mark.set_ended();
         Ok(())
     }
 
@@ -378,12 +399,6 @@ fn leb128(out: &mut Vec<u8>, mut n: u64) {
 fn string(out: &mut Vec<u8>, s: &str) {
     leb128(out, s.len() as u64);
     out.extend_from_slice(s.as_bytes());
-}
-
-fn section(out: &mut Vec<u8>, tag: &[u8; 4], body: &[u8]) {
-    out.extend_from_slice(tag);
-    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
-    out.extend_from_slice(body);
 }
 
 // ---- Reading ------------------------------------------------------------------
@@ -446,24 +461,6 @@ impl<'a> Bytes<'a> {
         String::from_utf8(b.to_vec()).map_err(|_| format!("a string in its {} isn't UTF-8", self.what))
     }
 
-    /// Section `tag`'s body, all of it.
-    fn section(&mut self, tag: &[u8; 4], what: &'static str) -> Result<Bytes<'a>, String> {
-        self.what = what;
-        let got = self.take(4)?;
-        if got != tag {
-            return Err(format!("no {what} where it goes (\"{}\" there)", String::from_utf8_lossy(got)));
-        }
-        let n = self.u32()? as usize;
-        Ok(Bytes { rest: self.take(n)?, what })
-    }
-
-    /// That nothing is left of a section.
-    fn done(self) -> Result<(), String> {
-        match self.rest.len() {
-            0 => Ok(()),
-            n => Err(format!("{n} bytes after the end of its {}", self.what)),
-        }
-    }
 }
 
 /// Why bytes don't read as a replay ([`Replay::read`]).
@@ -475,8 +472,8 @@ pub enum ReadError {
     /// another version of nettai.
     OtherLayout { layout: String },
     /// A replay of this layout that no writer writes: its head, info or
-    /// match cut short or running on, a value none of them holds, a
-    /// tick's record with unknown bits. What is wrong, for a log.
+    /// match cut short, flags or a tick's record with unknown bits,
+    /// anything after the set's end. What is wrong, for a log.
     Damaged(String),
 }
 
@@ -495,10 +492,9 @@ impl std::error::Error for ReadError {}
 impl Replay {
     /// A replay from a file's bytes. Refused, saying why: bytes that aren't
     /// a replay, a replay of another format version (another line), and one
-    /// of this format that is damaged: a head, info or match cut short or
-    /// running on, and a tick's record no writer writes (unknown bits, a
-    /// round's end without its digest, the set's end without a round's,
-    /// anything after the set's end). A record cut short ends the input
+    /// of this format that is damaged: a head, info or match cut short,
+    /// flags or a tick's record with unknown bits, anything after the set's
+    /// end. A record cut short ends the input
     /// there ([`End::Cut`]).
     pub fn read(bytes: &[u8]) -> Result<Replay, ReadError> {
         if bytes.get(..4) != Some(MAGIC.as_slice()) {
@@ -516,28 +512,18 @@ impl Replay {
     /// or what is wrong with it.
     fn read_sections(bytes: &[u8]) -> Result<Replay, String> {
         let mut b = Bytes { rest: bytes, what: "start" };
-        let mut h = b.section(b"HEAD", "head")?;
-        let head = Head { engine: h.string()?, game: h.string()?, content: h.string()?, start: h.u64()? };
-        h.done()?;
-        let mut i = b.section(b"INFO", "info")?;
-        let when = i.u64()?;
-        let side = i.u8()?;
-        if side > 1 {
-            return Err(format!("the info's recording side is {side}, not 0 or 1"));
+        let head = Head::take(&mut b)?;
+        b.what = "info";
+        let when = b.u64()?;
+        let flags = b.u8()?;
+        if flags & !(SIDE | OPEN_SETUPS) != 0 {
+            return Err(format!("the info's flags {flags:#04x} are none a writer writes"));
         }
-        i.u8()?;
-        let open_setups = match i.u8()? {
-            0 => false,
-            1 => true,
-            n => return Err(format!("the info's open setups is {n}, not 0 or 1")),
-        };
-        let info = Info { when, side, open_setups, names: [i.string()?, i.string()?] };
-        i.done()?;
-        let match_bytes = b.section(b"MTCH", "match")?.rest.to_vec();
+        let info = Info { when, side: flags & SIDE, open_setups: flags & OPEN_SETUPS != 0, names: [b.string()?, b.string()?] };
+        b.what = "match";
+        let n = b.u32()? as usize;
+        let match_bytes = b.take(n)?.to_vec();
         b.what = "input";
-        if b.take(4)? != b"TICK" {
-            return Err("no input where it goes".into());
-        }
         let mut ticks = Vec::new();
         let mut inputs = [0u32; 2];
         let mut input_delays = [0u8; 2];
@@ -564,17 +550,10 @@ impl Replay {
                         t.input_delays[side] = d;
                     }
                 }
-                if control & DIGEST != 0 {
+                let code = control >> MARK_SHIFT & 3;
+                if code != 0 {
                     let Ok(d) = b.u64() else { return Ok(None) };
-                    t.digest = Some(d);
-                }
-                t.round_ended = control & ROUND_ENDED != 0;
-                t.set_ended = control & SET_ENDED != 0;
-                if t.round_ended && t.digest.is_none() {
-                    return Err(format!("tick {n}: a round ends without its digest"));
-                }
-                if t.set_ended && !t.round_ended {
-                    return Err(format!("tick {n}: the set ends without a round"));
+                    t.mark = [Mark::Check, Mark::RoundEnded, Mark::SetEnded][code as usize - 1](d);
                 }
                 Ok(Some(t))
             };
@@ -582,7 +561,7 @@ impl Replay {
             inputs = t.inputs;
             input_delays = t.input_delays;
             ticks.push(t);
-            if t.set_ended {
+            if t.mark.set_ended() {
                 if !b.rest.is_empty() {
                     return Err(format!("{} bytes after the set's end", b.rest.len()));
                 }
@@ -598,7 +577,7 @@ impl Replay {
         let mut out = Vec::new();
         let mut from = 0;
         for (i, t) in self.ticks.iter().enumerate() {
-            if t.round_ended {
+            if t.mark.round_ended() {
                 out.push(&self.ticks[from..=i]);
                 from = i + 1;
             }
@@ -615,7 +594,7 @@ impl Replay {
     pub fn round_starts(&self) -> Vec<u32> {
         let mut out = vec![0];
         for (i, t) in self.ticks.iter().enumerate() {
-            if t.round_ended && i + 1 < self.ticks.len() {
+            if t.mark.round_ended() && i + 1 < self.ticks.len() {
                 out.push(i as u32 + 1);
             }
         }

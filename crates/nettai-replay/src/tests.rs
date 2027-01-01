@@ -1,7 +1,7 @@
 use super::*;
 
 fn head() -> Head {
-    Head { engine: "0.1.0".into(), game: "exe6".into(), content: "1.2.3".into(), start: 42 }
+    Head { engine: "0.1.0".into(), game: "exe6".into(), content: "1.2.3".into() }
 }
 
 fn info() -> Info {
@@ -22,16 +22,22 @@ fn ticks() -> Vec<Tick> {
                 if i % 33 < 3 { 0x220 } else if i % 50 == 7 { 0x1600 } else { 0x200 },
             ],
             input_delays: [0, if i < 120 { 4 } else { 2 }],
-            digest: (i % 60 == 59).then_some(i as u64 * 7),
-            ..Tick::default()
+            mark: if i % 60 == 0 { Mark::Check(i as u64 * 7) } else { Mark::None },
         })
         .collect();
-    out[149].round_ended = true;
-    out[149].digest = Some(1);
-    out[299].round_ended = true;
-    out[299].set_ended = true;
-    out[299].digest = Some(2);
+    out[149].mark = Mark::RoundEnded(1);
+    out[299].mark = Mark::SetEnded(2);
     out
+}
+
+/// How long a string of under 128 bytes is in the file.
+fn string_len(s: &str) -> usize {
+    1 + s.len()
+}
+
+fn head_len() -> usize {
+    let h = head();
+    string_len(&h.engine) + string_len(&h.game) + string_len(&h.content)
 }
 
 fn written_with(info: &Info, ticks: &[Tick]) -> Vec<u8> {
@@ -65,10 +71,6 @@ fn a_replay_reads_back() {
     assert_eq!(r.round_starts(), [0, 150]);
     let header = bytes.len() - written(&[]).len();
     assert!(header < 300 * 2, "{header} bytes of input");
-    // (The head, the info, the match, the input: a reader that wants who
-    // played when reads no match.)
-    let at = |tag: &[u8]| bytes.windows(4).position(|w| w == tag).unwrap();
-    assert!(at(b"HEAD") < at(b"INFO") && at(b"INFO") < at(b"MTCH") && at(b"MTCH") < at(b"TICK"));
 }
 
 /// A round starts on the tick after a round's end, but for a mark on the
@@ -77,7 +79,7 @@ fn a_replay_reads_back() {
 #[test]
 fn a_round_starts_after_each_rounds_end() {
     let mut cut = ticks();
-    cut[299].set_ended = false;
+    cut[299].mark = Mark::RoundEnded(2);
     let r = Replay::read(&written(&cut)).unwrap();
     assert_eq!((r.end, r.round_starts()), (End::Open, vec![0, 150]));
     let r = Replay::read(&written(&cut[..200])).unwrap();
@@ -86,27 +88,22 @@ fn a_round_starts_after_each_rounds_end() {
     assert_eq!(r.round_starts(), [0]);
 }
 
-/// Open setups are the info's, read back as written; a byte it doesn't hold
-/// is refused.
+/// The recording side and open setups are the info's flags, read back as
+/// written; a flag it doesn't have is refused.
 #[test]
-fn the_info_says_open_setups() {
-    for open_setups in [true, false] {
-        let info = Info { open_setups, ..info() };
-        let r = Replay::read(&written_with(&info, &ticks())).unwrap();
-        assert_eq!(r.info, info);
+fn the_infos_flags_read_back() {
+    let flags_at = 4 + 1 + VERSION.len() + head_len() + 8;
+    for (flags, side, open_setups) in [(0, 0, false), (1, 1, false), (2, 0, true), (3, 1, true)] {
+        let info = Info { side, open_setups, ..info() };
+        let bytes = written_with(&info, &ticks());
+        assert_eq!(bytes[flags_at], flags);
+        assert_eq!(Replay::read(&bytes).unwrap().info, info);
     }
     let blank = Info { when: 0, side: 1, open_setups: true, names: Default::default() };
     assert_eq!(Info::of(1), blank);
-    // The info's body: when (8 bytes), the side, a byte that says nothing (either a file has reads), open setups.
-    let bytes = written(&[]);
-    let body = bytes.windows(4).position(|w| w == b"INFO").unwrap() + 8;
-    assert_eq!(bytes[body + 8..body + 11], [1, 1, 0]);
-    let mut other = bytes.clone();
-    other[body + 9] = 0;
-    assert_eq!(Replay::read(&other).unwrap().info, info());
-    let mut open = bytes.clone();
-    open[body + 10] = 2;
-    assert_eq!(refused(&open), "the info's open setups is 2, not 0 or 1");
+    let mut other = written(&[]);
+    other[flags_at] = 4;
+    assert_eq!(refused(&other), "the info's flags 0x04 are none a writer writes");
 }
 
 /// All a replay says of a side is its player's name and the match's bytes:
@@ -115,22 +112,11 @@ fn the_info_says_open_setups() {
 #[test]
 fn a_replay_holds_no_more_of_a_side_than_its_name_and_setup() {
     let bytes = written(&[]);
-    let string = |s: &str| 1 + s.len();
-    let (h, i) = (head(), info());
-    let head_len = string(&h.engine) + string(&h.game) + string(&h.content) + 8;
-    let info_len = 8 + 1 + 1 + 1 + string(&i.names[0]) + string(&i.names[1]);
-    let section = |tag: &[u8], at: usize| -> usize {
-        assert_eq!(&bytes[at..at + 4], tag);
-        u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize
-    };
-    let mut at = 4 + string(VERSION);
-    assert_eq!(section(b"HEAD", at), head_len);
-    at += 8 + head_len;
-    assert_eq!(section(b"INFO", at), info_len);
-    at += 8 + info_len;
-    assert_eq!(section(b"MTCH", at), b"the match".len());
-    at += 8 + b"the match".len();
-    assert_eq!(&bytes[at..], b"TICK");
+    let i = info();
+    let info_len = 8 + 1 + string_len(&i.names[0]) + string_len(&i.names[1]);
+    let at = 4 + string_len(VERSION) + head_len() + info_len;
+    assert_eq!(bytes[at..at + 4], (b"the match".len() as u32).to_le_bytes());
+    assert_eq!(&bytes[at + 4..], b"the match");
 }
 
 /// A file cut short: every whole tick before the cut, and the cut said;
@@ -140,13 +126,13 @@ fn a_cut_file_reads_to_its_cut() {
     let ticks = ticks();
     let bytes = written(&ticks);
     let start = written(&[]).len();
-    // (Tick 59's record: its control, then its digest.)
-    let at = written(&ticks[..59]).len();
+    // (Tick 180's record: its control, its input, then its digest.)
+    let at = written(&ticks[..180]).len();
     let r = Replay::read(&bytes[..at + 3]).unwrap();
-    assert_eq!((r.ticks.len(), r.end), (59, End::Cut));
+    assert_eq!((r.ticks.len(), r.end), (180, End::Cut));
     let r = Replay::read(&bytes[..at]).unwrap();
-    assert_eq!((r.ticks.len(), r.end), (59, End::Open));
-    assert_eq!(Replay::read(&bytes[..start - 1]).unwrap_err(), ReadError::Damaged("the file ends inside its input".into()));
+    assert_eq!((r.ticks.len(), r.end), (180, End::Open));
+    assert_eq!(Replay::read(&bytes[..start - 1]).unwrap_err(), ReadError::Damaged("the file ends inside its match".into()));
     assert_eq!(refused(&bytes[..20]), "the file ends inside its head");
     assert_eq!(refused(&bytes[..4]), "the file ends inside its start");
 }
@@ -161,7 +147,7 @@ fn a_file_that_doesnt_read_is_refused_as_what_it_is() {
     assert_eq!(Replay::read(b"PK\x03\x04").unwrap_err(), ReadError::NotAReplay);
     assert_eq!(refused(b"PK\x03\x04"), "not a replay (no \"NTRP\" at its start)");
     assert_eq!(Replay::read(b"").unwrap_err(), ReadError::NotAReplay);
-    for other in ["1.0.0", "2.0.0", "3.0.0"] {
+    for other in ["1.0.0", "2.0.0", "3.1.0"] {
         let mut layout = MAGIC.to_vec();
         layout.push(other.len() as u8);
         layout.extend_from_slice(other.as_bytes());
@@ -178,26 +164,34 @@ fn a_file_that_doesnt_read_is_refused_as_what_it_is() {
     assert!(Replay::read(&patched).is_ok());
     let mut bits = bytes.clone();
     bits[start] |= 0x80;
-    assert_eq!(Replay::read(&bits).unwrap_err(), ReadError::Damaged("tick 0: its record's bits 0xc3 are none a writer writes".into()));
+    assert_eq!(Replay::read(&bits).unwrap_err(), ReadError::Damaged("tick 0: its record's bits 0x9b are none a writer writes".into()));
     let mut more = bytes.clone();
     more.push(0);
     assert_eq!(refused(&more), "1 bytes after the set's end");
-    let mut tag = bytes.clone();
-    let head_at = 4 + 1 + VERSION.len();
-    tag[head_at..head_at + 4].copy_from_slice(b"HEAP");
-    assert_eq!(refused(&tag), "no head where it goes (\"HEAP\" there)");
 }
 
-/// A writer refuses what a reader would.
+/// A writer refuses what a reader would: a tick after the set's end.
 #[test]
-fn a_writer_refuses_what_isnt_a_set() {
+fn a_writer_refuses_a_tick_after_the_set() {
     let mut w = Writer::new(Vec::new(), &head(), b"", &info()).unwrap();
-    let end = Tick { round_ended: true, ..Tick::default() };
-    assert!(w.tick(&end).is_err());
-    assert!(w.tick(&Tick { set_ended: true, digest: Some(0), ..Tick::default() }).is_err());
-    w.tick(&Tick { set_ended: true, digest: Some(9), ..end }).unwrap();
+    w.tick(&Tick { mark: Mark::SetEnded(9), ..Tick::default() }).unwrap();
     assert!(w.ended());
     assert!(w.tick(&Tick::default()).is_err());
+}
+
+/// Each mark is its number in the control byte's bits 4 and 5, with the
+/// digest after all but none.
+#[test]
+fn marks_read_back() {
+    let ticks = [Mark::None, Mark::Check(5), Mark::RoundEnded(6), Mark::SetEnded(7)].map(|mark| Tick { mark, ..Tick::default() });
+    let bytes = written(&ticks);
+    let start = written(&[]).len();
+    assert_eq!([0, 1, 10, 19].map(|at| bytes[start + at]), [0x00, 0x10, 0x20, 0x30]);
+    assert_eq!((bytes[start + 2], bytes[start + 11], bytes[start + 20], bytes.len()), (5, 6, 7, start + 28));
+    assert_eq!(Replay::read(&bytes).unwrap().ticks, ticks);
+    assert_eq!(ticks.map(|t| t.mark.digest()), [None, Some(5), Some(6), Some(7)]);
+    assert_eq!(ticks.map(|t| t.mark.round_ended()), [false, false, true, true]);
+    assert_eq!(ticks.map(|t| t.mark.set_ended()), [false, false, false, true]);
 }
 
 /// The head names what a replay plays on, and what differs is said as what
@@ -228,7 +222,7 @@ fn the_head_says_what_it_plays_on() {
 fn a_head_reads_whatever_follows_it() {
     let bytes = written(&ticks());
     assert_eq!(Head::read(&bytes), Some(head()));
-    let info_at = bytes.windows(4).position(|w| w == b"INFO").unwrap();
+    let info_at = 4 + string_len(VERSION) + head_len();
     let cut = &bytes[..info_at + 6];
     assert!(Replay::read(cut).is_err());
     assert_eq!(Head::read(cut), Some(head()));
@@ -244,7 +238,7 @@ fn a_head_reads_whatever_follows_it() {
 }
 
 /// A side's input delay is written as it changes, a byte after the inputs
-/// (control bit 5 for side 0, 6 for side 1), and carried by the reader; an
+/// (control bit 2 for side 0, 3 for side 1), and carried by the reader; an
 /// input is LEB128: A alone one byte, a word with a custom screen's choice
 /// (bits 14 to 19) three, any 32-bit word at most five; a word cut short is
 /// the file's cut, one past 32 bits damage.
@@ -257,15 +251,15 @@ fn input_delays_and_inputs_read_back() {
         Tick { inputs: [choice, 0], input_delays: [4, 0], ..Tick::default() },
         Tick { inputs: [choice, 1], input_delays: [2, 7], ..Tick::default() },
         Tick { inputs: [u32::MAX, 1], input_delays: [2, 7], ..Tick::default() },
-        Tick { inputs: [0, 0], input_delays: [2, 7], round_ended: true, set_ended: true, digest: Some(3) },
+        Tick { inputs: [0, 0], input_delays: [2, 7], mark: Mark::SetEnded(3) },
     ];
     let bytes = written(&ticks);
     let start = written(&[]).len();
     // Side 0's delay alone; side 0's input alone (three bytes); both
     // delays and side 1's input (a byte); side 0's input (five bytes).
-    assert_eq!(bytes[start..start + 2], [0x20, 4]);
+    assert_eq!(bytes[start..start + 2], [0x04, 4]);
     assert_eq!(bytes[start + 2..start + 6], [0x01, 0x81, 0x80, 0x31]);
-    assert_eq!(bytes[start + 6..start + 10], [0x62, 0x01, 2, 7]);
+    assert_eq!(bytes[start + 6..start + 10], [0x0E, 0x01, 2, 7]);
     assert_eq!(bytes[start + 10..start + 16], [0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]);
     let r = Replay::read(&bytes).unwrap();
     assert_eq!(r.ticks, ticks);

@@ -267,8 +267,10 @@ impl PlayerTick {
     }
 
     /// The tick as one word, for the hosts that carry a tick as a number
-    /// (netplay's wire, replays, a frontend's input): the buttons in the
-    /// low ten bits, the switch request in bits 10 and 11 (the member plus
+    /// (netplay's wire, replays, a frontend's input), the same in each: the
+    /// buttons in the low ten bits, from the lowest A, B, right, left, up,
+    /// down (what a player holds most, which then takes one byte of LEB128),
+    /// SELECT, START, R and L; the switch request in bits 10 and 11 (the member plus
     /// one, 0 none), the microphone's level in bits 12 and 13, and the screen's
     /// choice's number ([`CustomScreenChoice::code`], 0 none) in bits 14 to 19:
     /// 20 bits ([`PlayerTick::WORD_BITS`]).
@@ -281,7 +283,7 @@ impl PlayerTick {
             Some(c) => c.code(),
             None => 0,
         };
-        (self.held.bits() as u32 & Keys::BUTTONS.bits() as u32) | (switch & 3) << 10 | (self.mic as u32 & 3) << 12 | (choice & 0x3F) << 14
+        buttons_to_word(self.held) | (switch & 3) << 10 | (self.mic as u32 & 3) << 12 | (choice & 0x3F) << 14
     }
 
     /// The microphone's highest level.
@@ -296,7 +298,7 @@ impl PlayerTick {
     pub const fn from_word(word: u32) -> PlayerTick {
         let switch = (word >> 10) & 3;
         PlayerTick {
-            held: Keys::from_bits_retain((word & Keys::BUTTONS.bits() as u32) as u16),
+            held: buttons_from_word(word),
             switch_to: if switch == 0 { None } else { Some(switch as u8 - 1) },
             mic: ((word >> 12) & 3) as u8,
             choice: CustomScreenChoice::from_code((word >> 14) & 0x3F),
@@ -309,6 +311,18 @@ impl PlayerTick {
     pub const fn carried_on(self) -> PlayerTick {
         PlayerTick { switch_to: None, choice: None, ..self }
     }
+}
+
+/// The ten buttons in a tick word's order ([`PlayerTick::word`]): KEYINPUT's
+/// with the directions ahead of SELECT and START.
+const fn buttons_to_word(held: Keys) -> u32 {
+    let k = held.bits() as u32;
+    (k & 0x303) | (k & 0xF0) >> 2 | (k & 0x0C) << 4
+}
+
+/// The buttons of a tick word.
+const fn buttons_from_word(word: u32) -> Keys {
+    Keys::from_bits_retain(((word & 0x303) | (word & 0x3C) << 2 | (word & 0xC0) >> 4) as u16)
 }
 
 #[cfg(test)]
@@ -357,9 +371,14 @@ mod tests {
         ] {
             assert_eq!(PlayerTick::from_word(t.word()), t);
         }
-        // A tick of buttons alone is its buttons: what every match and
-        // replay before the party battle held.
-        assert_eq!(PlayerTick::buttons(Keys::A | Keys::B).word(), (Keys::A | Keys::B).bits() as u32);
+        // The buttons' bits, from the lowest; each set of them reads back.
+        let order = [Keys::A, Keys::B, Keys::RIGHT, Keys::LEFT, Keys::UP, Keys::DOWN, Keys::SELECT, Keys::START, Keys::R, Keys::L];
+        for (bit, key) in order.into_iter().enumerate() {
+            assert_eq!(PlayerTick::buttons(key).word(), 1 << bit);
+        }
+        for held in (0..=Keys::BUTTONS.bits()).map(Keys::from_bits_retain) {
+            assert_eq!(PlayerTick::from_word(PlayerTick::buttons(held).word()).held, held);
+        }
         // Every field at its most fills the word's 20 bits.
         let most = t(Keys::BUTTONS, Some(2), PlayerTick::LOUDEST, CustomScreenChoice::from_code(CustomScreenChoice::CODES - 1));
         assert_eq!(most.word() >> PlayerTick::WORD_BITS, 0);

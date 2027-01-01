@@ -503,7 +503,7 @@ which says what an element and the meta are. nettai's (`protocol::Netplay`):
 
 | Element | What | Wire form (a LEB128 head; bit 0 tells a tick from the rest) |
 |---|---|---|
-| `Tick { word, flags }` | One tick of a player's input: its word (`PlayerTick::word`: the buttons, the switch request, the microphone level, the custom screen choice), and the game's flags for the tick's events | `(buttons \| switch << 10 \| level << 12 \| choice << 14 \| flags << 32) << 1`: buttons in the wire order A, B, right, left, up, down, SELECT, START, R, L, so that a tick with only A, B and directions is one byte, with any button, a switch or the lowest level two, with a louder one or a choice three, with flags five or six |
+| `Tick { word, flags }` | One tick of a player's input: its word (`PlayerTick::word`: the buttons, the switch request, the microphone level, the custom screen choice), and the game's flags for the tick's events | `(buttons \| switch << 10 \| level << 12 \| choice << 14 \| flags << 32) << 1`: the word as a replay keeps it, its buttons from the lowest bit A, B, right, left, up, down, SELECT, START, R, L, so that a tick with only A, B and directions is one byte, with any button, a switch or the lowest level two, with a louder one or a choice three, with flags five or six |
 | `RoundEnd` | The sender's round is over: what follows is the next round's | `0x01` |
 | `MatchEnd` | The sender left | `0x03` |
 | `Delay(d)` | The sender's present delay (its input delay): the ticks between the frame its player's layer read and the tick its word lands on. Sent before its first tick, and again before the first tick decided after it changes (`Peer::decide`, from `PeerConfig::present_delay`). Presentation, for a replay: no part of the input, the prediction or the digest | `(2 + d) << 1 \| 1` (one byte up to 61) |
@@ -520,7 +520,7 @@ protocol as live play.
 
 **The delays a replay keeps.** A peer keeps both players' delays as told, by round and tick (`Peer::local_delay`,
 `Peer::remote_delay`, `DelayMark`); the frontend's recording writes each settled tick with them
-(`nettai_replay::Tick::delays`), so a replay runs each side's layer again as it ran: before tick u, the buttons of
+(`nettai_replay::Tick::input_delays`), so a replay runs each side's layer again as it ran: before tick u, the buttons of
 the word that landed on tick u + delay (docs/frontend.md §8). Choices are a few dozen a screen, so they change
 the mean frame little.
 
