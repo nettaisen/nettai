@@ -100,6 +100,394 @@ pub fn opener_wait(draw: u64) -> u32 {
     (600.0 * u * u) as u32
 }
 
+fn fast_action_plan_for(b: &Battle, side: u8, action: u8, last_input: Keys, k: u32) -> (Keys, u32, Keys) {
+    let (can_b_charge, buster_held) = sim::navi_ref(b, side)
+        .and_then(|r| b.objects.get(r).actor)
+        .map_or((false, false), |aid| {
+            let a = b.actors.get(aid);
+            let can_c = !a.status.contains(nettai_battle::actor::ActorStatus::NO_CHARGE)
+                && (a.charge_shot.is_some() || a.b_charge_time.is_some());
+            let held_w = a.buster.is_some_and(|w| b.content.weapon(w).held);
+            (can_c, held_w)
+        });
+    let charging_a = last_input.contains(Keys::A) && sim::a_chargeable(b, side);
+    let h = act::fight_buttons(action as i32);
+    if charging_a {
+        let after = if h.contains(Keys::A) {
+            Keys::A
+        } else if can_b_charge || buster_held {
+            h & Keys::B
+        } else {
+            Keys::empty()
+        };
+        (h, k, after)
+    } else if h.contains(Keys::A) {
+        let after = if can_b_charge || buster_held { h & Keys::B } else { Keys::empty() };
+        (h, 2.min(k.saturating_sub(1).max(1)), after)
+    } else if !can_b_charge && !buster_held && h.contains(Keys::B) {
+        (h, 2, Keys::empty())
+    } else {
+        (h, k, if can_b_charge || buster_held { h & Keys::B } else { Keys::empty() })
+    }
+}
+
+struct SmNode {
+    state: Battle,
+    depth: u8,
+    my_acts: Vec<(usize, Keys, u32, Keys, f32)>,
+    opp_acts: Vec<(Keys, u32, Keys, f32)>,
+    n_visits: u32,
+    n_me: Vec<u32>,
+    w_me: Vec<f32>,
+    n_opp: Vec<u32>,
+    w_opp: Vec<f32>,
+    children: Vec<(u8, u8, usize)>,
+    cached_leaf: Option<f32>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sm_build_node(
+    state: Battle,
+    depth: u8,
+    side: u8,
+    keep_b: Keys,
+    keep_hold: Keys,
+    opp_hold: Keys,
+    cands_root: Option<&[usize]>,
+    fight_probs_root: Option<&[f32]>,
+    opp_probs_root: Option<&[f32]>,
+    allow_opp_chip: bool,
+) -> SmNode {
+    let me = side as usize;
+    let other = side ^ 1;
+    let (can_b, b_held, b_full, has_bs) = sim::navi_ref(&state, side)
+        .and_then(|r| state.objects.get(r).actor)
+        .map_or((false, false, false, false), |aid| {
+            let a = state.actors.get(aid);
+            let cb = !a.status.contains(nettai_battle::actor::ActorStatus::NO_CHARGE)
+                && (a.charge_shot.is_some() || a.b_charge_time.is_some());
+            let bh = a.buster.is_some_and(|w| state.content.weapon(w).held);
+            let bf = a.charge_source == 2 && a.charge_level >= 2;
+            let bs = a.back_special.is_some() && a.back_special_cooldown == 0;
+            (cb, bh, bf, bs)
+        });
+    let kh = if can_b { keep_b } else { Keys::empty() };
+    let stand_a = act::fight_action(kh) as usize;
+    let mut my_acts: Vec<(usize, Keys, u32, Keys, f32)> = Vec::with_capacity(8);
+    let mut push_my = |a: usize, f: Keys, ft: u32, af: Keys, p: f32| {
+        if !my_acts.iter().any(|x| x.0 == a) {
+            my_acts.push((a, f, ft, af, p));
+        }
+    };
+    let p_of = |a: usize| -> f32 {
+        fight_probs_root.map_or(1.0, |fp| fp.get(a).copied().unwrap_or(0.02).max(0.02))
+    };
+    if let Some(rcands) = cands_root {
+        for &a in rcands {
+            let (f, ft, af) = fast_action_plan_for(&state, side, a as u8, keep_hold, 4);
+            push_my(a, f, ft, af, p_of(a));
+        }
+        push_my(stand_a, kh, 4, kh, p_of(stand_a));
+    } else {
+        push_my(stand_a, kh, 4, kh, 0.25);
+        if sim::navi_idle(&state, side) && let Some(cp) = sim::navi_panel(&state, side) {
+            let air = sim::navi_status(&state, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
+            for d in [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT] {
+                if sim::stepped_pos(side, cp, d).is_some_and(|(nx, ny)| sim::walkable_panel(&state, side, nx, ny, air)) {
+                    let a = act::fight_action(d | kh) as usize;
+                    push_my(a, d | kh, 4, kh, 0.14);
+                }
+            }
+        }
+        if state.hands[me].remaining() > 0 {
+            let a = act::fight_action(Keys::A | kh) as usize;
+            push_my(a, Keys::A | kh, 2, kh, 0.22);
+        }
+        if b_full && kh.contains(Keys::B) {
+            push_my(0, Keys::empty(), 2, Keys::empty(), 0.15);
+        } else if b_held {
+            let a = act::fight_action(Keys::B) as usize;
+            push_my(a, Keys::B, 4, Keys::B, 0.12);
+        }
+        if has_bs {
+            let a = act::fight_action(Keys::LEFT | Keys::B) as usize;
+            let ft = if kh.contains(Keys::B) { 0 } else { 2 };
+            push_my(a, Keys::LEFT | Keys::B, ft, kh, 0.12);
+        }
+    }
+    let ps: f32 = my_acts.iter().map(|x| x.4).sum::<f32>().max(1e-6);
+    for x in &mut my_acts {
+        x.4 /= ps;
+    }
+
+    // Public-info opponent actions at this node
+    let mut opp_acts: Vec<(Keys, u32, Keys, f32)> = Vec::with_capacity(7);
+    let opp_idle = sim::navi_idle(&state, other);
+    let opp_seen = sim::navi_ref(&state, other).is_some_and(|r| sim::seen_to(&state, r, side));
+    let mut dir_p = [0.10f32; 4];
+    let mut p_bs = 0.08f32;
+    let mut p_a = 0.10f32;
+    let p_stat = if let Some(op) = opp_probs_root {
+        dir_p = [0.0; 4];
+        p_bs = 0.0;
+        p_a = 0.0;
+        let dirs = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT];
+        for (a, &pr) in op.iter().enumerate() {
+            let k = act::fight_buttons(a as i32);
+            if k == (Keys::LEFT | Keys::B) {
+                p_bs += pr;
+            }
+            if k.contains(Keys::A) {
+                p_a += pr;
+            }
+            for (di, &d) in dirs.iter().enumerate() {
+                if k.contains(d) {
+                    dir_p[di] += pr;
+                }
+            }
+        }
+        (1.0 - dir_p.iter().sum::<f32>() - p_bs - p_a).max(0.20)
+    } else {
+        0.40f32
+    };
+    opp_acts.push((opp_hold, 4, opp_hold, p_stat));
+    if opp_idle && opp_seen {
+        if let Some(ep) = sim::enemy_seen_panel(&state, side) {
+            let o_air = sim::navi_status(&state, other).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
+            let dirs = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT];
+            for (di, &d) in dirs.iter().enumerate() {
+                if dir_p[di] >= 0.05
+                    && sim::stepped_pos(other, ep, d).is_some_and(|(nx, ny)| sim::walkable_panel(&state, other, nx, ny, o_air))
+                {
+                    opp_acts.push((d | opp_hold, 4, opp_hold, dir_p[di].max(0.06)));
+                }
+            }
+        }
+        if let Some(r) = sim::navi_ref(&state, other) && let Some(aid) = state.objects.get(r).actor {
+            let a = state.actors.get(aid);
+            if a.back_special.is_some() && a.back_special_cooldown == 0 && p_bs >= 0.05 {
+                let ft = if opp_hold.contains(Keys::B) { 0 } else { 2 };
+                opp_acts.push((Keys::LEFT | Keys::B, ft, opp_hold, p_bs.max(0.08)));
+            }
+            let glow_full = a.charge_source == 2 && a.charge_level >= 2 && a.charge_shot.is_some()
+                && sim::charge_glow_visible_to(&state, r, side);
+            if glow_full {
+                opp_acts.push((Keys::empty(), 2, Keys::empty(), 0.25));
+            }
+        }
+        if allow_opp_chip && state.hands[other as usize].remaining() > 0 && p_a >= 0.06 {
+            opp_acts.push((Keys::A | opp_hold, 2, opp_hold, p_a.max(0.08)));
+        }
+    }
+    let ops: f32 = opp_acts.iter().map(|x| x.3).sum::<f32>().max(1e-6);
+    for x in &mut opp_acts {
+        x.3 /= ops;
+    }
+
+    let nm = my_acts.len();
+    let no = opp_acts.len();
+    SmNode {
+        state,
+        depth,
+        my_acts,
+        opp_acts,
+        n_visits: 0,
+        n_me: vec![0; nm],
+        w_me: vec![0.0; nm],
+        n_opp: vec![0; no],
+        w_opp: vec![0.0; no],
+        children: Vec::new(),
+        cached_leaf: None,
+    }
+}
+
+/// Multi-ply decoupled simultaneous-move PUCT search (pure-engine, public-info belief worlds).
+#[allow(clippy::too_many_arguments)]
+fn sm_mcts_search(
+    root_sim: &Battle,
+    side: u8,
+    keep_b: Keys,
+    keep_hold: Keys,
+    opp0: Keys,
+    cands: &[usize],
+    fight_logits: &[f32; spec::FIGHT_ACTIONS],
+    opp_logits: &[f32; spec::FIGHT_ACTIONS],
+    sims: usize,
+    max_depth: u8,
+    quiet_ticks: u32,
+    allow_opp_chip: bool,
+    names: &Names,
+    knobs: &SearchConfig,
+    log: AttackHistory,
+    enemy_stationary_ticks: u32,
+    memory: &MatchMemory,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
+) -> [f32; spec::FIGHT_ACTIONS] {
+    let me_i = side as usize;
+    let oth_i = (side ^ 1) as usize;
+    let opp_hold = opp0 & (Keys::B | Keys::A);
+    let fp = softmax_probs(fight_logits, 1.0);
+    let op = softmax_probs(opp_logits, 1.0);
+    let root_v = eval_leaf(root_sim, side, names, knobs, log, enemy_stationary_ticks, Some(memory), net, obs, scratch);
+
+    let mut nodes: Vec<SmNode> = Vec::with_capacity(sims + 2);
+    nodes.push(sm_build_node(
+        root_sim.clone(),
+        0,
+        side,
+        keep_b,
+        keep_hold,
+        opp_hold,
+        Some(cands),
+        Some(&fp),
+        Some(&op),
+        allow_opp_chip,
+    ));
+
+    let step_pair = |base: &Battle, mf: Keys, mft: u32, maf: Keys, of: Keys, oft: u32, oaf: Keys, ticks: u32| -> Battle {
+        let mut b = base.clone();
+        for t in 0..ticks {
+            let mut p = [Keys::empty(); 2];
+            p[me_i] = if mft == 0 {
+                if t == 0 { Keys::empty() } else if t <= 2 { mf } else { maf }
+            } else if t < mft {
+                mf
+            } else {
+                maf
+            };
+            p[oth_i] = if oft == 0 {
+                if t == 0 { Keys::empty() } else if t <= 2 { of } else { oaf }
+            } else if t < oft {
+                of
+            } else {
+                oaf
+            };
+            if !sim::step_battle(&mut b, p) {
+                break;
+            }
+            if b.round_end().is_some() || !sim::fight_runs(&b) {
+                break;
+            }
+        }
+        b
+    };
+
+    const C_PUCT: f32 = 0.65;
+    let mut path: Vec<(usize, usize, usize)> = Vec::with_capacity(max_depth as usize + 1);
+
+    for _ in 0..sims {
+        path.clear();
+        let mut cur = 0usize;
+        let leaf_v: f32 = loop {
+            let node = &nodes[cur];
+            let sqrt_n = (node.n_visits.max(1) as f32).sqrt();
+            let mut best_mi = 0usize;
+            let mut best_ms = f32::NEG_INFINITY;
+            for i in 0..node.my_acts.len() {
+                let q = if node.n_me[i] > 0 { node.w_me[i] / node.n_me[i] as f32 } else { root_v };
+                let u = C_PUCT * node.my_acts[i].4 * sqrt_n / (1.0 + node.n_me[i] as f32);
+                if q + u > best_ms {
+                    best_ms = q + u;
+                    best_mi = i;
+                }
+            }
+            let mut best_oi = 0usize;
+            let mut best_os = f32::NEG_INFINITY;
+            for j in 0..node.opp_acts.len() {
+                let q = if node.n_opp[j] > 0 { node.w_opp[j] / node.n_opp[j] as f32 } else { -root_v };
+                let u = C_PUCT * node.opp_acts[j].3 * sqrt_n / (1.0 + node.n_opp[j] as f32);
+                if q + u > best_os {
+                    best_os = q + u;
+                    best_oi = j;
+                }
+            }
+            path.push((cur, best_mi, best_oi));
+
+            if let Some(&(_, _, ch)) = node.children.iter().find(|&&(m, o, _)| m as usize == best_mi && o as usize == best_oi) {
+                if nodes[ch].depth >= max_depth || nodes[ch].state.round_end().is_some() || !sim::fight_runs(&nodes[ch].state) {
+                    if let Some(cv) = nodes[ch].cached_leaf {
+                        break cv;
+                    }
+                    let mut q_eval = nodes[ch].state.clone();
+                    for _ in 0..quiet_ticks {
+                        let mut p = [Keys::empty(); 2];
+                        p[me_i] = keep_hold;
+                        p[oth_i] = opp_hold;
+                        if !sim::step_battle(&mut q_eval, p) {
+                            break;
+                        }
+                        if q_eval.round_end().is_some() || !sim::fight_runs(&q_eval) {
+                            break;
+                        }
+                    }
+                    let v = eval_leaf(&q_eval, side, names, knobs, log, enemy_stationary_ticks, Some(memory), net, obs, scratch);
+                    nodes[ch].cached_leaf = Some(v);
+                    break v;
+                }
+                cur = ch;
+                continue;
+            }
+
+            let (_, mf, mft, maf, _) = node.my_acts[best_mi];
+            let (of, oft, oaf, _) = node.opp_acts[best_oi];
+            let child_depth = node.depth + 1;
+            let child_b = step_pair(&node.state, mf, mft, maf, of, oft, oaf, 8);
+            let mut q_eval = child_b.clone();
+            if q_eval.round_end().is_none() && sim::fight_runs(&q_eval) {
+                for _ in 0..quiet_ticks {
+                    let mut p = [Keys::empty(); 2];
+                    p[me_i] = maf;
+                    p[oth_i] = oaf;
+                    if !sim::step_battle(&mut q_eval, p) {
+                        break;
+                    }
+                    if q_eval.round_end().is_some() || !sim::fight_runs(&q_eval) {
+                        break;
+                    }
+                }
+            }
+            let v = eval_leaf(&q_eval, side, names, knobs, log, enemy_stationary_ticks, Some(memory), net, obs, scratch);
+            let ch_idx = nodes.len();
+            nodes[cur].children.push((best_mi as u8, best_oi as u8, ch_idx));
+            let mut ch_node = sm_build_node(
+                child_b,
+                child_depth,
+                side,
+                keep_b,
+                maf,
+                oaf,
+                None,
+                None,
+                None,
+                allow_opp_chip,
+            );
+            ch_node.cached_leaf = Some(v);
+            nodes.push(ch_node);
+            break v;
+        };
+
+        for &(ni, mi, oi) in &path {
+            let n = &mut nodes[ni];
+            n.n_visits += 1;
+            n.n_me[mi] += 1;
+            n.w_me[mi] += leaf_v;
+            n.n_opp[oi] += 1;
+            n.w_opp[oi] -= leaf_v;
+        }
+    }
+
+    let mut out = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
+    let r = &nodes[0];
+    for (i, &(a, _, _, _, _)) in r.my_acts.iter().enumerate() {
+        if r.n_me[i] > 0 && a < spec::FIGHT_ACTIONS {
+            out[a] = r.w_me[i] / r.n_me[i] as f32;
+        }
+    }
+    out
+}
+
 /// Reusable per-round protocol cache (purely discovered held-A command codes, zero heuristics).
 #[derive(Clone, Debug, Default)]
 pub struct ProtocolCache {
@@ -2607,6 +2995,75 @@ pub fn decide_fight_recording(
                     break;
                 }
                 eval_2p(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, &mut stand_qre, obs, scratch);
+            }
+            best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
+        }
+    }
+
+    // Pass 2b: 12-ply Post-2P 2-World Simultaneous-Move IS-MCTS (Hard difficulty, `candidates >= 6`).
+    // Samples 2 independent fair sanitized belief worlds (32 sims/world = 64 total, 36t quiet leaf)
+    // over the top-6 Pass-2 candidates to resolve multi-step baits, movement chases, and slow attacks.
+    if knobs.candidates >= 6 {
+        let mut top_m: Vec<usize> = cands.iter().copied().filter(|&a| q_scores[a].is_finite()).collect();
+        top_m.sort_by(|&a, &b| q_scores[b].total_cmp(&q_scores[a]).then(a.cmp(&b)));
+        top_m.truncate(6);
+        if primary_v[stand_action].is_finite() && !top_m.contains(&stand_action) {
+            top_m.push(stand_action);
+        }
+        if top_m.len() > 1 {
+            const IS_WORLDS: usize = 2;
+            const SIMS_PER_WORLD: usize = 32;
+            const MAX_DEPTH: u8 = 12;
+            const QUIET_TICKS: u32 = 36;
+            const MCTS_WEIGHT: f32 = 0.25;
+            let mut v_sum = [0.0f32; spec::FIGHT_ACTIONS];
+            let mut v_cnt = [0u32; spec::FIGHT_ACTIONS];
+            for wi in 0..IS_WORLDS {
+                let world_b = if wi == 0 {
+                    sim.clone()
+                } else {
+                    sim::sanitize_snapshot(sim.clone(), side, rng.next_u64())
+                };
+                let vm = sm_mcts_search(
+                    &world_b,
+                    side,
+                    keep_b,
+                    keep_hold,
+                    opp0,
+                    &top_m,
+                    &fight_logits,
+                    &opp_logits,
+                    SIMS_PER_WORLD,
+                    MAX_DEPTH,
+                    QUIET_TICKS,
+                    true,
+                    names,
+                    knobs,
+                    log,
+                    ctx.enemy_stationary_ticks,
+                    &ctx.memory,
+                    net,
+                    obs,
+                    scratch,
+                );
+                for &a in &top_m {
+                    if vm[a].is_finite() {
+                        v_sum[a] += vm[a];
+                        v_cnt[a] += 1;
+                    }
+                }
+            }
+            let v_base = if v_cnt[stand_action] > 0 {
+                v_sum[stand_action] / v_cnt[stand_action] as f32
+            } else {
+                top_m.iter().filter(|&&a| v_cnt[a] > 0).map(|&a| v_sum[a] / v_cnt[a] as f32).fold(0.0, f32::max)
+            };
+            for &a in &top_m {
+                if v_cnt[a] > 0 {
+                    let adj = (MCTS_WEIGHT * ((v_sum[a] / v_cnt[a] as f32) - v_base)).clamp(-0.35, 0.35);
+                    best_v_per_a[a] += adj;
+                    q_scores[a] += adj;
+                }
             }
             best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
         }
