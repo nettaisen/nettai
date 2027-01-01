@@ -8,40 +8,41 @@
 //! §4.6). This module names the stream's [`Element`]s and the per-frame
 //! [`Meta`], and packs them byte-minimally:
 //!
-//! - [`Element::Tick`]: one tick of the player's input, its word
+//! - [`Element::Tick`]: one tick of the player's input: its word
 //!   (`nettai_battle::PlayerTick::word`: their held buttons, a party switch
 //!   request, their microphone's level and their custom screen's
-//!   choice: 20 bits) and a few flags for the tick's events. A tick with no
-//!   flags, switch, microphone or choice and only A, B and the directions
-//!   held is one byte; any other buttons, a switch or the microphone at its
-//!   lowest level, two; a louder one or a choice, three; flags, five or six. A player makes a few dozen
-//!   choices a screen: the mean frame hardly grows.
-//! - [`Element::RoundEnd`] and [`Element::MatchEnd`]: the in-band markers.
+//!   choice: 20 bits), if it isn't the tick before's, and the sender's
+//!   present delay (its player's input delay), on its first tick and where
+//!   it changed. The delay is no input and no part of the simulation, but
+//!   what the other peer's replay needs to show the sender's custom screen
+//!   as they saw it (their screen layer read the battle one tick more than
+//!   that before their word lands: nettai-replay's `Tick::input_delays`).
+//! - [`Element::RoundEnd`] and [`Element::MatchEnd`]: the in-band marks.
 //!   The sender's round is over, and what follows is the next round's
 //!   input; the sender left the match.
-//! - [`Element::Delay`]: the sender's present delay (its player's input
-//!   delay), from the next tick on: no input and no part of the
-//!   simulation, but what the other peer's replay needs to show the
-//!   sender's custom screen as they saw it (their screen layer read the
-//!   battle one tick more than that before their word lands: nettai-replay's
-//!   `Tick::input_delays`). Sent before a peer's first tick and before the first
-//!   tick after it changes ([`crate::peer::Peer::set_present_delay`]). One
-//!   byte.
 //! - [`Meta`]: the sender's tick advantage (getgud's
 //!   `local_tick_advantage`) as of its newest input, for clock sync.
 //!
-//! A game's input goes on the wire through [`WireInput`]: its tick word and
-//! its flags.
-//!
-//! The element's wire form is a LEB128 head:
+//! An element is a control byte, then what its bits announce, in their
+//! order, as a replay's tick is (nettai-replay):
 //!
 //! ```text
-//! head & 1 == 0   a tick: head >> 1 = its word (`PlayerTick::word`, as replays keep it) | flags << 32
-//! head & 1 == 1   head >> 1: 0 the round's end, 1 the match's end, 2 + d the sender's present delay d (0-255)
+//! bits 0 and 1 the mark: 0 none (a tick), 1 the round's end, 2 the match's end (no tick: nothing follows)
+//! bit 2        the tick's word follows (LEB128): it isn't the tick before's
+//! bit 3        the sender's present delay follows (a byte), from this tick on
+//! bits 4 to 7  0
 //! ```
+//!
+//! The marks are a replay's, in the same bits (its 3, a check, is none
+//! here). So a tick like the one before is one byte, 0; one with another word is
+//! two (only A, B, the directions and SELECT held) to four (a choice). The
+//! tick before is the stream's, which comes whole and in order whatever the
+//! datagrams do: the link keeps its word ([`crate::link`]), 0 before the
+//! first tick, and carried across a round's end.
 
 use std::io::{self, Read, Write};
 
+use nettai_battle::PlayerTick;
 use rennet::{read_svarint, read_uvarint, write_svarint, write_uvarint};
 
 /// The protocol's version: peers whose versions differ can't play together
@@ -49,8 +50,7 @@ use rennet::{read_svarint, read_uvarint, write_svarint, write_uvarint};
 /// on that the content's version doesn't say:
 ///
 /// - the stream's elements and their wire form (this module): a tick is its
-///   buttons, its switch request, its microphone's level, its custom screen's choice and its flags
-///   (`battle::TickFlags`: the link closing), and the round's and the match's end and the sender's present delay are
+///   buttons, its switch request, its microphone's level, its custom screen's choice, and the round's and the match's end and the sender's present delay are
 ///   markers;
 /// - the lobby and the handshake (nettai-frontend's `lobby`): the lobby's
 ///   messages (the compatibility fields, the match's settings with their
@@ -120,73 +120,79 @@ pub type Frame = rennet::Frame<Netplay>;
 /// One element of a player's stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Element {
-    /// One tick of the player's input: its word (`PlayerTick::word`: the
-    /// buttons they hold, the GBA's bits, `nettai_battle::input::Keys`,
-    /// their switch request, their microphone's level and their custom
-    /// screen's choice) and the game's flags for the tick's events
-    /// ([`WireInput`]).
-    Tick { word: u32, flags: u8 },
+    /// One tick of the player's input.
+    Tick {
+        /// Its word (`PlayerTick::word`: the buttons they hold, their switch
+        /// request, their microphone's level and their custom screen's
+        /// choice), or none: the tick before's.
+        word: Option<u32>,
+        /// The sender's present delay from this tick on, if it is told here
+        /// (presentation: one tick less than the ticks between the battle
+        /// its player's custom screen layer read and the tick their word
+        /// lands on).
+        delay: Option<u8>,
+    },
     /// The sender's round is over: the elements after it are the next
     /// round's.
     RoundEnd,
     /// The sender left the match.
     MatchEnd,
-    /// The sender's present delay from its next tick on (presentation: one
-    /// tick less than the ticks between the battle its player's custom
-    /// screen layer read and the tick their word lands on).
-    Delay(u8),
 }
 
-/// Where a tick's flags go in its head (past the word's 32 bits).
-const FLAGS_AT: u32 = 32;
-
-const ROUND_END: u64 = 0;
-const MATCH_END: u64 = 1;
-/// A delay `d`'s marker kind is this plus `d`.
-const DELAY: u64 = 2;
+/// The control byte's marks, in its low two bits (a replay's:
+/// `nettai_replay::Mark`).
+const ROUND_END: u8 = 1;
+const MATCH_END: u8 = 2;
+/// Its other bits: the word follows, the delay follows.
+const WORD: u8 = 1 << 2;
+const DELAY: u8 = 1 << 3;
 
 impl rennet::Codec for Element {
     fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {
         match *self {
-            Element::Tick { word, flags } => {
-                let value = word as u64 | (flags as u64) << FLAGS_AT;
-                write_uvarint(w, value << 1)
+            Element::Tick { word, delay } => {
+                let control = if word.is_some() { WORD } else { 0 } | if delay.is_some() { DELAY } else { 0 };
+                w.write_all(&[control])?;
+                if let Some(word) = word {
+                    write_uvarint(w, word as u64)?;
+                }
+                if let Some(delay) = delay {
+                    w.write_all(&[delay])?;
+                }
+                Ok(())
             }
-            Element::RoundEnd => write_uvarint(w, ROUND_END << 1 | 1),
-            Element::MatchEnd => write_uvarint(w, MATCH_END << 1 | 1),
-            Element::Delay(d) => write_uvarint(w, (DELAY + d as u64) << 1 | 1),
+            Element::RoundEnd => w.write_all(&[ROUND_END]),
+            Element::MatchEnd => w.write_all(&[MATCH_END]),
         }
     }
 
     fn decode<R: Read>(r: &mut R) -> io::Result<Option<Element>> {
         // The run's end: no byte left.
-        let mut first = [0u8; 1];
-        if r.read(&mut first)? == 0 {
+        let mut control = [0u8; 1];
+        if r.read(&mut control)? == 0 {
             return Ok(None);
         }
-        // The head's first byte is read; the rest of a LEB128 number is a
-        // LEB128 number of its own (the bits above the first seven).
-        let mut head = (first[0] & 0x7F) as u64;
-        if first[0] & 0x80 != 0 {
-            let rest = read_uvarint(r)?;
-            if rest >= 1 << 57 {
-                return Err(invalid("element head too long"));
+        Ok(Some(match control[0] {
+            ROUND_END => Element::RoundEnd,
+            MATCH_END => Element::MatchEnd,
+            c if c & !(WORD | DELAY) == 0 => {
+                let word = if c & WORD != 0 {
+                    let word = u32::try_from(read_uvarint(r)?).ok().filter(|w| w >> PlayerTick::WORD_BITS == 0);
+                    Some(word.ok_or_else(|| invalid("a tick's word out of range"))?)
+                } else {
+                    None
+                };
+                let delay = if c & DELAY != 0 {
+                    let mut delay = [0u8; 1];
+                    r.read_exact(&mut delay)?;
+                    Some(delay[0])
+                } else {
+                    None
+                };
+                Element::Tick { word, delay }
             }
-            head |= rest << 7;
-        }
-        let kind = head >> 1;
-        let element = if head & 1 == 0 {
-            let flags = u8::try_from(kind >> FLAGS_AT).map_err(|_| invalid("tick flags out of range"))?;
-            Element::Tick { word: kind as u32, flags }
-        } else {
-            match kind {
-                ROUND_END => Element::RoundEnd,
-                MATCH_END => Element::MatchEnd,
-                k if (DELAY..=DELAY + u8::MAX as u64).contains(&k) => Element::Delay((k - DELAY) as u8),
-                k => return Err(invalid(&format!("unknown element kind {k}"))),
-            }
-        };
-        Ok(Some(element))
+            c => return Err(invalid(&format!("an element's control byte 0x{c:02x} is none a peer writes"))),
+        }))
     }
 }
 
@@ -210,31 +216,6 @@ impl rennet::Codec for Meta {
     }
 }
 
-/// A game's per-tick input on the wire: its tick word, and a few flags
-/// for the tick's events. `decode` must give back the input `encode` wrote.
-pub trait WireInput: Sized {
-    /// The input's tick word and flags.
-    fn encode(&self) -> (u32, u8);
-
-    /// The input from its tick word and flags.
-    fn decode(word: u32, flags: u8) -> io::Result<Self>;
-}
-
-/// A tick word alone (the stand-in battle's input: buttons, the switch
-/// request, the microphone's level and the custom screen's choice).
-impl WireInput for u32 {
-    fn encode(&self) -> (u32, u8) {
-        (*self, 0)
-    }
-
-    fn decode(word: u32, flags: u8) -> io::Result<u32> {
-        if flags != 0 {
-            return Err(invalid("a tick word carries no flags"));
-        }
-        Ok(word)
-    }
-}
-
 pub(crate) fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_string())
 }
@@ -243,7 +224,7 @@ pub(crate) fn invalid(msg: &str) -> io::Error {
 mod tests {
     use super::*;
     use nettai_battle::input::Keys;
-    use nettai_battle::{PlayerTick, CustomScreenChoice};
+    use nettai_battle::CustomScreenChoice;
     use rennet::Codec;
 
     fn bytes(e: Element) -> Vec<u8> {
@@ -263,87 +244,70 @@ mod tests {
         assert!(r.is_empty(), "{e:?} left {r:02x?}");
     }
 
-    /// Ticks with A, B and the directions are a byte, other buttons or a
-    /// switch or the quiet microphone two, a louder one or a choice three, flags five or six;
-    /// markers one.
+    fn tick(word: u32) -> Element {
+        Element::Tick { word: Some(word), delay: None }
+    }
+
+    /// A tick like the one before is a byte; A, B, the directions and
+    /// SELECT two, other buttons, a switch or the microphone three, a choice
+    /// four; the delay a byte more; the marks one.
     #[test]
-    fn element_sizes() {
-        assert_eq!(bytes(Element::Tick { word: 0, flags: 0 }), [0x00]);
-        assert_eq!(bytes(Element::Tick { word: held(Keys::A), flags: 0 }), [0x02]);
-        assert_eq!(bytes(Element::Tick { word: held(Keys::DOWN | Keys::LEFT | Keys::B), flags: 0 }).len(), 1);
-        assert_eq!(bytes(Element::Tick { word: held(Keys::L), flags: 0 }).len(), 2);
-        assert_eq!(bytes(Element::Tick { word: held(Keys::BUTTONS), flags: 1 }).len(), 5);
-        assert_eq!(bytes(Element::Tick { word: held(Keys::BUTTONS), flags: 0xFF }).len(), 6);
-        for (mic, len) in [(1, 2), (2, 3), (PlayerTick::LOUDEST, 3)] {
-            assert_eq!(bytes(Element::Tick { word: PlayerTick { mic, ..PlayerTick::buttons(Keys::empty()) }.word(), flags: 0 }).len(), len);
-        }
-        assert_eq!(bytes(Element::Tick { word: 1 << 10, flags: 0 }).len(), 2);
-        let choice = |c: CustomScreenChoice| PlayerTick { choice: Some(c), ..PlayerTick::buttons(Keys::empty()) }.word();
-        assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Ok), flags: 0 }).len(), 3);
-        assert_eq!(bytes(Element::Tick { word: held(Keys::A) | choice(CustomScreenChoice::Release(11)), flags: 0 }).len(), 3);
-        assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Unpick(4)), flags: 0 }).len(), 3);
-        let most = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic: PlayerTick::LOUDEST, choice: Some(CustomScreenChoice::Release(11)) };
-        assert_eq!(bytes(Element::Tick { word: most.word(), flags: 0 }).len(), 3);
-        assert_eq!(bytes(Element::Tick { word: u32::MAX, flags: 0 }).len(), 5);
-        assert_eq!(bytes(Element::Tick { word: u32::MAX, flags: 0xFF }).len(), 6);
+    fn element_bytes() {
+        assert_eq!(bytes(Element::Tick { word: None, delay: None }), [0x00]);
+        assert_eq!(bytes(tick(held(Keys::A))), [0x04, 0x01]);
+        assert_eq!(bytes(tick(0)), [0x04, 0x00]);
+        assert_eq!(bytes(Element::Tick { word: None, delay: Some(4) }), [0x08, 4]);
+        assert_eq!(bytes(Element::Tick { word: Some(held(Keys::B)), delay: Some(255) }), [0x0C, 0x02, 255]);
         assert_eq!(bytes(Element::RoundEnd), [0x01]);
-        assert_eq!(bytes(Element::MatchEnd), [0x03]);
-        assert_eq!(bytes(Element::Delay(0)), [0x05]);
-        assert_eq!(bytes(Element::Delay(4)), [0x0D]);
-        assert_eq!(bytes(Element::Delay(61)).len(), 1);
-        assert_eq!(bytes(Element::Delay(255)).len(), 2);
+        assert_eq!(bytes(Element::MatchEnd), [0x02]);
+        let player = |switch_to, mic, choice| PlayerTick { switch_to, mic, choice, ..PlayerTick::buttons(Keys::empty()) }.word();
+        for (word, len) in [
+            (held(Keys::DOWN | Keys::LEFT | Keys::B | Keys::SELECT), 2),
+            (held(Keys::BUTTONS), 3),
+            (player(Some(1), 0, None), 3),
+            (player(None, PlayerTick::LOUDEST, None), 3),
+            (player(None, 0, Some(CustomScreenChoice::Ok)), 4),
+            (PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic: PlayerTick::LOUDEST, choice: Some(CustomScreenChoice::Release(11)) }.word(), 4),
+        ] {
+            assert_eq!(bytes(tick(word)).len(), len, "{word:x}");
+        }
     }
 
     #[test]
     fn elements_roundtrip() {
-        let ok = PlayerTick { choice: Some(CustomScreenChoice::Ok), ..PlayerTick::buttons(Keys::empty()) }.word();
-        let release = PlayerTick { choice: Some(CustomScreenChoice::Release(11)), ..PlayerTick::buttons(Keys::empty()) }.word();
-        for word in
-            [0, held(Keys::A), held(Keys::START | Keys::L), held(Keys::BUTTONS), u32::MAX, held(Keys::A) | 1 << 10, 0xFF << 12, ok, ok | 0xFF << 12 | held(Keys::B), release]
-        {
-            for flags in [0, 1, 0x7F, 0xFF] {
-                roundtrip(Element::Tick { word, flags });
+        let choice = |c| PlayerTick { choice: Some(c), ..PlayerTick::buttons(Keys::empty()) }.word();
+        let words = [0, held(Keys::A), held(Keys::START | Keys::L), held(Keys::BUTTONS), 0xF_FFFF, choice(CustomScreenChoice::Ok), choice(CustomScreenChoice::Release(11))];
+        for word in words.map(Some).into_iter().chain([None]) {
+            for delay in [None, Some(0), Some(4), Some(255)] {
+                roundtrip(Element::Tick { word, delay });
             }
         }
         roundtrip(Element::RoundEnd);
         roundtrip(Element::MatchEnd);
-        for d in [0, 1, 4, 10, 61, 62, 255] {
-            roundtrip(Element::Delay(d));
-        }
-        // A tick's word through the wire is the player's tick: its choice
-        // too.
-        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic: PlayerTick::LOUDEST, choice: Some(CustomScreenChoice::Release(11)) };
-        let b = bytes(Element::Tick { word: t.word(), flags: 0 });
-        let Some(Element::Tick { word, .. }) = Element::decode(&mut &b[..]).unwrap() else { panic!() };
-        assert_eq!(PlayerTick::from_word(word), t);
     }
 
     /// A frame: base, ack, meta and the run, byte for byte.
     #[test]
     fn frame_bytes() {
-        let f = Frame::new(
-            300,
-            298,
-            Meta { tick_advantage: -2 },
-            vec![Element::Tick { word: held(Keys::A), flags: 0 }, Element::RoundEnd, Element::Tick { word: 0, flags: 0 }],
-        );
+        let f = Frame::new(300, 298, Meta { tick_advantage: -2 }, vec![tick(held(Keys::A)), Element::RoundEnd, Element::Tick { word: None, delay: None }]);
         let b = f.to_vec();
-        // base 300 (two bytes), ack -2 from it, advantage -2, three one-byte elements.
-        assert_eq!(b, [0xAC, 0x02, 0x03, 0x03, 0x02, 0x01, 0x00]);
+        // base 300 (two bytes), ack -2 from it, advantage -2, then the elements.
+        assert_eq!(b, [0xAC, 0x02, 0x03, 0x03, 0x04, 0x01, 0x01, 0x00]);
         assert_eq!(Frame::decode(&mut &b[..]).unwrap(), f);
     }
 
     #[test]
     fn malformed_elements_are_errors() {
-        // An unknown kind (past the delays'), a head cut short.
-        let mut unknown = Vec::new();
-        write_uvarint(&mut unknown, (DELAY + 256) << 1 | 1).unwrap();
-        for b in [&unknown[..], &[0x80]] {
+        // A mark or a bit there isn't, a mark with a word, and a word and a
+        // delay cut short.
+        for b in [&[0x03][..], &[0x10], &[0x05, 0x01], &[0x04], &[0x04, 0x80], &[0x08]] {
             assert!(Element::decode(&mut &b[..]).is_err(), "{b:02x?}");
         }
-        // Flags past a byte.
-        let mut b = Vec::new();
-        write_uvarint(&mut b, (0x100 << FLAGS_AT) << 1).unwrap();
-        assert!(Element::decode(&mut &b[..]).is_err());
+        // A word past its 20 bits.
+        for word in [1 << 20, 1 << 32] {
+            let mut b = vec![WORD];
+            write_uvarint(&mut b, word).unwrap();
+            assert!(Element::decode(&mut &b[..]).is_err(), "{word:x}");
+        }
     }
 }

@@ -30,7 +30,7 @@ use crate::link::LinkStats;
 use crate::network::{Network, NetworkConfig, NetworkStats};
 use crate::peer::{Peer, PeerConfig};
 pub use crate::peer::{PeerStats, SKEW_PER_STALL};
-use crate::protocol::{self, WireInput};
+use crate::protocol;
 use crate::world::{BattleState, BattleWorld, Game, Observer, step_game};
 
 /// How the peers are connected.
@@ -154,10 +154,7 @@ pub struct Match<G: Game> {
     lockstep: G,
 }
 
-impl<G: Game + Clone> Match<G>
-where
-    G::Input: WireInput,
-{
+impl<G: Game<Input = u32> + Clone> Match<G> {
     /// Both peers start from `start`; peer `p` controls player `p`.
     pub fn new(start: &G, config: NetConfig) -> Match<G> {
         Match::from_starts([start.clone(), start.clone()], start.clone(), config)
@@ -178,7 +175,7 @@ where
     /// `observers[p]` sees what happens to peer `p`'s simulation.
     pub fn run<O: Observer<G>>(
         self,
-        mut inputs: impl FnMut(usize, u32) -> G::Input,
+        mut inputs: impl FnMut(usize, u32) -> u32,
         observers: &mut [O; 2],
         max_frames: u32,
     ) -> Report {
@@ -276,10 +273,7 @@ where
 
 /// Peer `p` takes the datagrams that have arrived by `now`; a link that
 /// breaks tears the match down.
-fn take<G: Game, O: Observer<G>>(p: usize, now: u64, peers: &mut [Peer<G, O>; 2], networks: &mut [Network; 2]) -> Option<TornDown>
-where
-    G::Input: WireInput,
-{
+fn take<G: Game<Input = u32>, O: Observer<G>>(p: usize, now: u64, peers: &mut [Peer<G, O>; 2], networks: &mut [Network; 2]) -> Option<TornDown> {
     for datagram in networks[1 - p].receive(now) {
         if let Err(e) = peers[p].receive(&datagram, now) {
             let settled = peers[p].session().settled_state().tick();

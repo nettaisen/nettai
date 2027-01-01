@@ -4200,9 +4200,8 @@ dependencies = [
 
 [[package]]
 name = "nettai-netplay"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
- "bitflags 2.13.2",
  "getgud",
  "nettai-battle",
  "nettai-content-api",

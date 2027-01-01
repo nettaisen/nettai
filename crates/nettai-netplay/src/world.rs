@@ -3,9 +3,8 @@
 //! getgud speaks of one local player and remote slots; the engine of two
 //! sides. [`BattleWorld`] knows its player's side and puts `local` and the
 //! one remote into their places ([`Game::step`] takes both inputs by
-//! side). A [`Game`] is a battle plus how it steps: [`Battle`] on the
-//! engine's input record (`battle`), or the stand-in battle on buttons alone
-//! (`standin`).
+//! side). A [`Game`] is a battle plus how it steps: the stand-in battle on
+//! its players' tick words (`standin`).
 //!
 //! Saved states are the engine's snapshots ([`Battle::save_state`]), with
 //! the tick they are parked at. The world tells its [`Observer`] everything

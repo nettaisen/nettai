@@ -21,9 +21,9 @@ is the battle once `f + 1` ticks have run. getgud's tick `t` is the state after 
 - **Protocol**: rennet (a workspace dependency likewise) carries each player's inputs to the other peer once and in
   order over datagrams that are lost, reordered and duplicated, every frame resending what isn't acknowledged, so a
   lost datagram's inputs come with the next one. nettai's protocol (`protocol`) names what a player's stream holds:
-  a tick's word (its buttons, a party switch request, a microphone level, a custom screen choice) and event flags
-  (one byte for A, B and the directions; four with a choice), the round and match markers and the sender's input
-  delay (a marker, for a replay's sake); and the frame's meta, the sender's tick advantage. A frame costs 6 bytes at no
+  a tick's word (its buttons, a party switch request, a microphone level, a custom screen choice), where it changes
+  (one byte where it doesn't), the sender's input delay where it changes (for a
+  replay's sake), and the round and match marks; and the frame's meta, the sender's tick advantage. A frame costs 6 bytes at no
   latency, 9 at 2 frames, 17 at 5 and 28 at 10 (the unacknowledged window grows with the round trip) (§4.6).
 - **Transport**: a WebRTC data channel, unordered and without retransmits (nettai-signaling's `rtc`, on deacy: str0m natively, the
   browser's on wasm32), met in a room of the signaling server (`signaling/`, a Cloudflare Worker: a player asks
@@ -332,7 +332,7 @@ produced cues that didn't happen. `cues::CueTracker` handles that:
 The result is a list of `CueAction::Play(cue)` / `Cancel(cue)`. nettai-audio's `BattleAudio::handle_actions`
 plays the plays like `handle` and takes back cancels: a sound effect stops if its player is still playing it
 (`m4aSongNumStop`), a music change goes back to the previous music (restarted), a pinch switch is switched back.
-`nettai_netplay::battle::CueFeed` is the observer that connects a peer to a tracker for one viewer: the peer's world
+`nettai_netplay::cues::CueFeed` is the observer that connects a peer to a tracker for one viewer: the peer's world
 owns it (`BattleWorld::with_observer`), and the host reads the actions it collects through the session
 (`Session::world`, `BattleWorld::observer`), with nothing shared between the two. It also keeps each unconfirmed
 frame's cues from its latest simulation, which are the confirmed frame's cues once it settles.
@@ -385,8 +385,7 @@ The inputs go between the peers on rennet (Tango's netplay transport, §4.6), ov
 - `standin`: `StandInBattle` as a `Game` on the tick words alone (what live netplay plays; its prediction clears a
   word's choice and switch request); a MegaMan built in code, a netbattle setup on given content with given
   folders, and a seeded masher (buttons, and choices on the custom screen).
-- `protocol`: nettai's rennet protocol: the elements, the meta, their codecs, the horizon, and `WireInput`, a
-  game input's wire form (buttons and flags), for the buttons alone and for `PlayerInput` (§4.6).
+- `protocol`: nettai's rennet protocol: the elements, the meta, their codecs, the horizon (§4.6).
 - `wire`: byte codecs for what the handshake carries: its versions, the game, the content's version, the nonce. (What
   a player brings to the match is the frontend's to encode: a match file's side, as text.)
 - `link`: `InputLink`, one peer's end of the exchange on rennet's `OutStream`/`InStream`: inputs pushed with the
@@ -501,22 +500,20 @@ order, drops copies and acknowledges the contiguous prefix. A lost datagram's el
 single loss costs one frame, not a round trip. rennet is pure (no I/O, no clock) and generic over a `Protocol`,
 which says what an element and the meta are. nettai's (`protocol::Netplay`):
 
-| Element | What | Wire form (a LEB128 head; bit 0 tells a tick from the rest) |
+| Element | What | Wire form (a control byte, then what it announces) |
 |---|---|---|
-| `Tick { word, flags }` | One tick of a player's input: its word (`PlayerTick::word`: the buttons, the switch request, the microphone level, the custom screen choice), and the game's flags for the tick's events | `(buttons \| switch << 10 \| level << 12 \| choice << 14 \| flags << 32) << 1`: the word as a replay keeps it, its buttons from the lowest bit A, B, right, left, up, down, SELECT, START, R, L, so that a tick with only A, B and directions is one byte, with any button, a switch or the lowest level two, with a louder one or a choice three, with flags five or six |
-| `RoundEnd` | The sender's round is over: what follows is the next round's | `0x01` |
-| `MatchEnd` | The sender left | `0x03` |
-| `Delay(d)` | The sender's present delay (its input delay): the ticks between the frame its player's layer read and the tick its word lands on. Sent before its first tick, and again before the first tick decided after it changes (`Peer::decide`, from `PeerConfig::present_delay`). Presentation, for a replay: no part of the input, the prediction or the digest | `(2 + d) << 1 \| 1` (one byte up to 61) |
+| `Tick { word, delay }` | One tick of a player's input: its word (`PlayerTick::word`: the buttons, the switch request, the microphone level, the custom screen choice); and the sender's present delay (its input delay: the ticks between the frame its player's layer read and the tick its word lands on), from this tick on, told on its first tick and on the first decided after it changes (`Peer::decide`, from `PeerConfig::present_delay`). The delay is presentation, for a replay: no part of the input, the prediction or the digest | The control byte's bit 2: the word follows (LEB128, as a replay keeps it), where it isn't the tick before's; bit 3: the delay follows (a byte). A tick like the one before is one byte, 0; one with another word two with only A, B, the directions and SELECT, three with any other button, a switch or the microphone, four with a choice |
+| `RoundEnd` | The sender's round is over: what follows is the next round's | `0x01`: the mark, in the control byte's low two bits, as a replay's |
+| `MatchEnd` | The sender left | `0x02` |
 
 The **meta** is the sender's tick advantage as of its newest input (getgud's `local_tick_advantage`, a signed
 LEB128: one byte), which the receiver hands getgud with each input it delivers (rennet keeps the freshest, so a
 reordered old frame can't set it back). An ack-only frame (nothing new to send while the peer waits) still carries
 the window, the ack and the meta.
 
-**A game's input on the wire** is `protocol::WireInput`: its tick word and flags. The stand-in battle's input
-is the tick word, with no flags (live netplay's: the end of a round is derived in the game). `PlayerInput`'s one event
-is a flag: the link closing. The golden-trace replays go through the same
-protocol as live play.
+**What the game works out.** The one event from outside the simulation, the link closing at a round's end, isn't
+sent: each peer derives it from the battle (`standin::tick_input`). The golden traces, whose links closed when the
+recording says, go through the same protocol and step a battle that closes its link on the recorded tick.
 
 **The delays a replay keeps.** A peer keeps both players' delays as told, by round and tick (`Peer::local_delay`,
 `Peer::remote_delay`, `DelayMark`); the frontend's recording writes each settled tick with them
@@ -541,7 +538,7 @@ the mean frame per peer:
 | 15% lost, 5 + 3 | 13.1 | 18.0 | 113 |
 | 25% lost, 10 + 4 | 24.1 | 30.0 | 125 |
 
-The transport is the kind byte (§4.7) and WebRTC's framing: SCTP's DATA chunk (16) and common header (12), DTLS's
+The transport is the kind byte and the match's number (§4.7; the table was measured with the kind alone) and WebRTC's framing: SCTP's DATA chunk (16) and common header (12), DTLS's
 record with AES-GCM (37) and UDP/IPv4's 28 (and SCTP's padding to 4 bytes, up to 3 more). At 60 frames a second
 each way, that is about 6 to 7.5 kB/s with the headers, and SCTP's acknowledgments of the other side's frames. The golden traces cost the same
 (§5.3: 5.9 to 28 bytes a frame).
@@ -583,7 +580,7 @@ and is the end of it).
 Every datagram on the link starts with a byte that says what it is (`lobby::Kind`): a match's frame, a lobby
 message, a Hello, a Reveal, a refusal, or a loading message. A frame needs that byte because a handshake message
 can come late or twice, into the match, and must not be read as a frame. After it a frame says which match it is
-of, by the match's seed (four bytes; `lobby::frame_datagram`): the same two players play one match after another
+of, by the match's number (a byte, the lowest of the host's lobby revision it was agreed at; `lobby::frame_datagram`): the same two players play one match after another
 on one link, and a frame of the match before, come late, must be nobody's. The lobby's messages share the frames'
 unreliable channel: the lobby says its part every 100 ms until it is answered, and a Hello or a Reveal that comes
 twice is answered again, so a reliable channel of their own would add nothing.
@@ -673,8 +670,8 @@ first field of its lobby messages and refusals, and nothing after that field is 
    match; then reads the other's side and checks it as it checks its own player's (`Settings::checked`: a
    build's check of the side as played). A side that breaks a rule ends both lobbies, each with the problems
    typed: `Reason::TheirBuild { problems }` on the peer that read it, and `Reason::YourBuild { problems }` on the
-   one that sent it (its own check's answer of its own build; the refusal carries words for a log, not the
-   problems). The seed comes from both nonces (SplitMix64), and the match is the agreed rounds, each part they
+   one that sent it (its own check's answer of its own build; the refusal carries neither
+   words nor problems). The seed comes from both nonces (SplitMix64), and the match is the agreed rounds, each part they
    leave picked from the seed alike on both, with both sides as played (`netplay::netplay_setup`). From here each peer has both sides, as the shared simulation needs them:
    `open_setups` is not secrecy between the two programs, it is what each host shows its player
    (`Agreement::open_setups`: with them a host may show both builds, without them the player's own only). (The
@@ -747,7 +744,7 @@ lobbies with `Reason::DifferentVersion`:
   tick and not at the first settled tick that differs. It can't catch two engines that start alike and step
   differently: the version is what tells those apart.
 
-**A refusal** ends a lobby: the compatibility fields, a reason (a byte) and, for a log, the detail. A peer that
+**A refusal** ends a lobby: the compatibility fields and a reason (a byte; no words cross). A peer that
 can't play with the other sends it three times and stops; the other stops on reading it. Each side ends with a
 `lobby::Failure`: a `Reason` its host can say to its player, and the detail (§4.9). A player who leaves says so the
 same way (`Lobby::leave`), from the lobby, from a match or from its result, so the other is told at once instead of
@@ -1083,7 +1080,7 @@ link that has ended (the first error a link meets is the one every later call re
 | `Internal` | Anything else (no socket, no cryptography, a server that broke its protocol): nothing the player did or can mend |
 
 **The lobby** (nettai-frontend): `lobby::Failure { reason: Reason, detail: String }`, from `Status::Failed`. A
-refusal crosses the wire as a reason byte and the detail, and each side has its own reason for it: the peer that
+refusal crosses the wire as a reason byte, and each side has its own reason and its own log detail for it: the peer that
 finds the other's build broken has `TheirBuild`, and the other, refused, has `YourBuild`.
 
 | `Reason` | When |

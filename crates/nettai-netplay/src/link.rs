@@ -14,25 +14,22 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::io;
-use std::marker::PhantomData;
 
 use rennet::{InStream, OutStream};
 
-use crate::protocol::{Element, Frame, HORIZON, Meta, Netplay, WireInput};
+use crate::protocol::{Element, Frame, HORIZON, Meta, Netplay};
 
 /// What the other player's stream delivered, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Delivery<I> {
-    /// Their next tick's input, with their tick advantage (the freshest the
-    /// link has seen).
-    Input { input: I, tick_advantage: i16 },
+pub enum Delivery {
+    /// Their next tick's input, with their present delay if they told it
+    /// with it (from this tick on: presentation, for a replay) and their
+    /// tick advantage (the freshest the link has seen).
+    Input { input: u32, delay: Option<u8>, tick_advantage: i16 },
     /// Their round is over: their inputs after this are the next round's.
     RoundEnd,
     /// They left the match.
     MatchEnd,
-    /// Their present delay, from their next tick's input on (`Element::Delay`:
-    /// presentation, for a replay).
-    Delay(u8),
 }
 
 /// Why the other player's stream can't go on.
@@ -106,8 +103,9 @@ impl LinkStats {
     }
 }
 
-/// One peer's end of the exchange, for inputs `I`.
-pub struct InputLink<I> {
+/// One peer's end of the exchange: each input is a tick's word
+/// (`nettai_battle::PlayerTick::word`).
+pub struct InputLink {
     out: OutStream<Netplay>,
     inn: InStream<Netplay>,
     horizon: u32,
@@ -119,13 +117,16 @@ pub struct InputLink<I> {
     /// of the 64 before it were the newest of a datagram that arrived.
     newest: Option<u32>,
     seen: u64,
-    _input: PhantomData<fn() -> I>,
+    /// The last tick's word pushed, and the last delivered: what a tick
+    /// without one has.
+    pushed: u32,
+    delivered: u32,
 }
 
-impl<I: WireInput> InputLink<I> {
+impl InputLink {
     /// A link that gives up on a gap wider than `horizon` elements (at most
     /// [`HORIZON`]).
-    pub fn new(horizon: u32) -> InputLink<I> {
+    pub fn new(horizon: u32) -> InputLink {
         assert!((1..=HORIZON).contains(&horizon), "the horizon is 1 to {HORIZON}, not {horizon}");
         InputLink {
             out: OutStream::new(horizon),
@@ -135,7 +136,8 @@ impl<I: WireInput> InputLink<I> {
             sent_at: VecDeque::new(),
             newest: None,
             seen: 0,
-            _input: PhantomData,
+            pushed: 0,
+            delivered: 0,
         }
     }
 
@@ -143,10 +145,12 @@ impl<I: WireInput> InputLink<I> {
         self.horizon
     }
 
-    /// This player's next tick, which carries the tick advantage.
-    pub fn push(&mut self, input: &I, tick_advantage: i16) {
-        let (word, flags) = input.encode();
-        self.out.push_with_meta(Element::Tick { word, flags }, Meta { tick_advantage });
+    /// This player's next tick, which carries the tick advantage, and their
+    /// present delay where it is to be told.
+    pub fn push(&mut self, input: u32, delay: Option<u8>, tick_advantage: i16) {
+        let word = (input != self.pushed).then_some(input);
+        self.pushed = input;
+        self.out.push_with_meta(Element::Tick { word, delay }, Meta { tick_advantage });
     }
 
     /// This player's round is over.
@@ -157,12 +161,6 @@ impl<I: WireInput> InputLink<I> {
     /// This player leaves the match.
     pub fn push_match_end(&mut self) {
         self.out.push(Element::MatchEnd);
-    }
-
-    /// This player's present delay, from their next tick on
-    /// (`Element::Delay`).
-    pub fn push_delay(&mut self, delay: u8) {
-        self.out.push(Element::Delay(delay));
     }
 
     /// The datagram to send now: the unconfirmed tail of this player's
@@ -185,7 +183,7 @@ impl<I: WireInput> InputLink<I> {
     /// Take a datagram from the other peer, received at `now`, and add what
     /// it delivers to `delivered`. A malformed datagram changes nothing; a
     /// gap past the horizon breaks the link for good.
-    pub fn receive(&mut self, datagram: &[u8], now: u64, delivered: &mut Vec<Delivery<I>>) -> Result<(), LinkError> {
+    pub fn receive(&mut self, datagram: &[u8], now: u64, delivered: &mut Vec<Delivery>) -> Result<(), LinkError> {
         let frame = Frame::decode(&mut &datagram[..]).map_err(LinkError::Malformed)?;
         self.stats.received += 1;
         self.stats.received_bytes += datagram.len() as u64;
@@ -216,13 +214,12 @@ impl<I: WireInput> InputLink<I> {
         self.stats.delivered += window.entries.len() as u64;
         for e in window.entries {
             match e {
-                Element::Tick { word, flags } => {
-                    let input = I::decode(word, flags).map_err(LinkError::Malformed)?;
-                    delivered.push(Delivery::Input { input, tick_advantage: window.meta.tick_advantage });
+                Element::Tick { word, delay } => {
+                    self.delivered = word.unwrap_or(self.delivered);
+                    delivered.push(Delivery::Input { input: self.delivered, delay, tick_advantage: window.meta.tick_advantage });
                 }
                 Element::RoundEnd => delivered.push(Delivery::RoundEnd),
                 Element::MatchEnd => delivered.push(Delivery::MatchEnd),
-                Element::Delay(d) => delivered.push(Delivery::Delay(d)),
             }
         }
         Ok(())
@@ -273,5 +270,34 @@ impl<I: WireInput> InputLink<I> {
     /// Elements of the other's stream received in order so far.
     pub fn received_elements(&self) -> u32 {
         self.inn.ack()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tick says its word only where it changed, and the other peer has
+    /// every tick's all the same, whatever datagrams are lost: across a
+    /// round's end, and with the delay told.
+    #[test]
+    fn a_tick_without_a_word_has_the_one_before() {
+        let (mut a, mut b) = (InputLink::new(64), InputLink::new(64));
+        let words = [0, 1, 1, 1, 0, 0x8001, 0x8001, 1, 1];
+        let mut delivered = Vec::new();
+        for (i, &word) in words.iter().enumerate() {
+            if i == 6 {
+                a.push_round_end();
+            }
+            a.push(word, (i == 2).then_some(3), 0);
+            // (Every third datagram arrives, and none is answered.)
+            let datagram = a.datagram(i as u64);
+            if i % 3 == 2 {
+                b.receive(&datagram, i as u64, &mut delivered).unwrap();
+            }
+        }
+        let mut want: Vec<Delivery> = words.iter().enumerate().map(|(i, &input)| Delivery::Input { input, delay: (i == 2).then_some(3), tick_advantage: 0 }).collect();
+        want.insert(6, Delivery::RoundEnd);
+        assert_eq!(delivered, want);
     }
 }

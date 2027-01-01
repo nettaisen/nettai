@@ -24,11 +24,11 @@
 //! flags  := bit 0: the side that recorded, bit 1: open setups; the others are 0
 //! match  := length (u32), the match in nettai-match's binary
 //! record := control (a byte), then what its bits announce, in their order:
-//!           bit 0: side 0's input (LEB128) follows, bit 1: side 1's,
-//!           bit 2: side 0's input delay (a byte) follows, bit 3: side 1's,
-//!           bits 4 and 5: the tick's mark: 0 none, 1 a check, 2 a round ended, 3 the set ended
-//!           (a round did too; nothing comes after); the battle's digest after the tick (u64)
+//!           bits 0 and 1: the tick's mark: 0 none, 1 a round ended, 2 the set ended (a round did
+//!           too; nothing comes after), 3 a check; the battle's digest after the tick (u64)
 //!           follows each but none;
+//!           bit 2: side 0's input (LEB128) follows, bit 3: side 1's,
+//!           bit 4: side 0's input delay (a byte) follows, bit 5: side 1's;
 //!           bits 6 and 7 are 0
 //! string := length (LEB128), UTF-8
 //! ```
@@ -258,13 +258,15 @@ impl Mark {
         matches!(self, Mark::SetEnded(_))
     }
 
-    /// Its number in a record's control byte.
+    /// Its number in a record's control byte: netplay's marks
+    /// (`nettai_netplay::protocol`) have the same ones in the same bits,
+    /// but for the check, which only a recording has.
     fn code(self) -> u8 {
         match self {
             Mark::None => 0,
-            Mark::Check(_) => 1,
-            Mark::RoundEnded(_) => 2,
-            Mark::SetEnded(_) => 3,
+            Mark::RoundEnded(_) => 1,
+            Mark::SetEnded(_) => 2,
+            Mark::Check(_) => 3,
         }
     }
 }
@@ -293,13 +295,13 @@ pub struct Replay {
     pub end: End,
 }
 
-const INPUT_0: u8 = 1 << 0;
-const INPUT_1: u8 = 1 << 1;
-const INPUT_DELAY_0: u8 = 1 << 2;
-const INPUT_DELAY_1: u8 = 1 << 3;
-/// Where the mark's number ([`Mark::code`]) is, two bits.
-const MARK_SHIFT: u32 = 4;
-const KNOWN: u8 = INPUT_0 | INPUT_1 | INPUT_DELAY_0 | INPUT_DELAY_1 | 3 << MARK_SHIFT;
+/// The mark's number ([`Mark::code`]): the low two bits.
+const MARK: u8 = 3;
+const INPUT_0: u8 = 1 << 2;
+const INPUT_1: u8 = 1 << 3;
+const INPUT_DELAY_0: u8 = 1 << 4;
+const INPUT_DELAY_1: u8 = 1 << 5;
+const KNOWN: u8 = MARK | INPUT_0 | INPUT_1 | INPUT_DELAY_0 | INPUT_DELAY_1;
 
 /// The info's flags.
 const SIDE: u8 = 1 << 0;
@@ -346,8 +348,11 @@ impl<W: Write> Writer<W> {
         if self.ended {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "a tick after the set's end"));
         }
-        let mut control = t.mark.code() << MARK_SHIFT;
+        let mut control = t.mark.code();
         let mut rest = Vec::with_capacity(16);
+        if let Some(d) = t.mark.digest() {
+            rest.extend_from_slice(&d.to_le_bytes());
+        }
         for side in 0..2 {
             if t.inputs[side] != self.inputs[side] {
                 control |= [INPUT_0, INPUT_1][side];
@@ -359,9 +364,6 @@ impl<W: Write> Writer<W> {
                 control |= [INPUT_DELAY_0, INPUT_DELAY_1][side];
                 rest.push(t.input_delays[side]);
             }
-        }
-        if let Some(d) = t.mark.digest() {
-            rest.extend_from_slice(&d.to_le_bytes());
         }
         let mut record = vec![control];
         record.extend_from_slice(&rest);
@@ -538,6 +540,11 @@ impl Replay {
             }
             let record = |b: &mut Bytes| -> Result<Option<Tick>, String> {
                 let mut t = Tick { inputs, input_delays, ..Tick::default() };
+                let code = control & MARK;
+                if code != 0 {
+                    let Ok(d) = b.u64() else { return Ok(None) };
+                    t.mark = [Mark::RoundEnded, Mark::SetEnded, Mark::Check][code as usize - 1](d);
+                }
                 for side in 0..2 {
                     if control & [INPUT_0, INPUT_1][side] != 0 {
                         let Some(word) = b.input()? else { return Ok(None) };
@@ -549,11 +556,6 @@ impl Replay {
                         let Ok(d) = b.u8() else { return Ok(None) };
                         t.input_delays[side] = d;
                     }
-                }
-                let code = control >> MARK_SHIFT & 3;
-                if code != 0 {
-                    let Ok(d) = b.u64() else { return Ok(None) };
-                    t.mark = [Mark::Check, Mark::RoundEnded, Mark::SetEnded][code as usize - 1](d);
                 }
                 Ok(Some(t))
             };

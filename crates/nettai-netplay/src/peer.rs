@@ -29,7 +29,7 @@
 //!
 //! Present delays: each peer tells the other its present delay (its
 //! player's input delay) with its first tick and whenever it changes
-//! (`protocol::Element::Delay`), and keeps both players' as they went
+//! (`protocol::Element::Tick`), and keeps both players' as they went
 //! ([`Peer::local_delay`], [`Peer::remote_delay`]): no input and no part of
 //! the simulation, but what a replay needs to show each player's custom
 //! screen as they saw it (nettai-replay's `Tick::input_delays`).
@@ -39,7 +39,7 @@ use std::collections::VecDeque;
 use getgud::{Advance, Confirmed, Session};
 
 use crate::link::{Delivery, InputLink, LinkError, LinkStats};
-use crate::protocol::{self, WireInput};
+use crate::protocol;
 use crate::world::{BattleWorld, Game, Observer};
 
 /// Clock sync: how much skew a peer that runs ahead adds up before it
@@ -149,12 +149,9 @@ fn delay_at(marks: &[DelayMark], round: u32, tick: u32) -> u8 {
 }
 
 /// One peer: its player's session and its end of the link.
-pub struct Peer<G: Game, O: Observer<G> = ()>
-where
-    G::Input: WireInput,
-{
+pub struct Peer<G: Game<Input = u32>, O: Observer<G> = ()> {
     session: Session<BattleWorld<G, O>>,
-    link: InputLink<G::Input>,
+    link: InputLink,
     config: PeerConfig,
     /// Clock sync: the skew added up, and whether the last frame stalled.
     drift: i32,
@@ -164,11 +161,11 @@ where
     remote_round: u32,
     /// The other player's inputs for the round after this peer's, until it
     /// starts.
-    early: VecDeque<(G::Input, i16)>,
+    early: VecDeque<(u32, i16)>,
     remote_left: bool,
     /// The input decided for the next advance.
-    decided: Option<G::Input>,
-    delivered: Vec<Delivery<G::Input>>,
+    decided: Option<u32>,
+    delivered: Vec<Delivery>,
     stats: PeerStats,
     /// This player's inputs decided in its round, and the other's delivered
     /// in theirs; each one's present delay as they told it, and the last
@@ -180,10 +177,7 @@ where
     announced: Option<u8>,
 }
 
-impl<G: Game, O: Observer<G>> Peer<G, O>
-where
-    G::Input: WireInput,
-{
+impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
     /// The peer playing `world`'s side, from its start.
     pub fn new(world: BattleWorld<G, O>, config: PeerConfig) -> Peer<G, O> {
         Peer {
@@ -227,7 +221,7 @@ where
         self.link.stats()
     }
 
-    pub fn link(&self) -> &InputLink<G::Input> {
+    pub fn link(&self) -> &InputLink {
         &self.link
     }
 
@@ -256,7 +250,7 @@ where
     }
 
     /// The other player's present delay as of their `tick`th input of round
-    /// `round`, as they told it (`protocol::Element::Delay`); 0 before they
+    /// `round`, as they told it (`protocol::Element::Tick`); 0 before they
     /// told any. Presentation, for a replay: their custom screen layer read
     /// the battle one tick more than that before the tick their word lands
     /// on.
@@ -281,7 +275,10 @@ where
         let mut result = self.link.receive(datagram, now, &mut delivered);
         for d in delivered.drain(..) {
             match d {
-                Delivery::Input { input, tick_advantage } => {
+                Delivery::Input { input, delay, tick_advantage } => {
+                    if let Some(delay) = delay {
+                        self.remote_delays.push(DelayMark { round: self.remote_round, tick: self.remote_ticks, delay });
+                    }
                     self.remote_ticks += 1;
                     if self.remote_round == self.round {
                         self.session.add_remote_input(0, input, tick_advantage);
@@ -299,7 +296,6 @@ where
                     }
                 }
                 Delivery::MatchEnd => self.remote_left = true,
-                Delivery::Delay(delay) => self.remote_delays.push(DelayMark { round: self.remote_round, tick: self.remote_ticks, delay }),
             }
         }
         self.delivered = delivered;
@@ -337,17 +333,17 @@ where
 
     /// The next tick's local input (`local_frontier`): sent with this
     /// frame's datagram, simulated by the next [`Peer::advance`]. The first,
-    /// and the first after the present delay changed, go after the delay
-    /// (`protocol::Element::Delay`).
-    pub fn decide(&mut self, input: G::Input) {
+    /// and the first after the present delay changed, tell the delay
+    /// (`protocol::Element::Tick`).
+    pub fn decide(&mut self, input: u32) {
         assert!(self.decided.is_none(), "an input is decided already");
         let delay = self.config.present_delay.min(u8::MAX as u32) as u8;
-        if self.announced != Some(delay) {
-            self.link.push_delay(delay);
-            self.announced = Some(delay);
+        let told = (self.announced != Some(delay)).then_some(delay);
+        if told.is_some() {
+            self.announced = told;
             self.local_delays.push(DelayMark { round: self.round, tick: self.local_ticks, delay });
         }
-        self.link.push(&input, self.session.local_tick_advantage());
+        self.link.push(input, told, self.session.local_tick_advantage());
         self.local_ticks += 1;
         self.decided = Some(input);
     }
@@ -404,7 +400,7 @@ where
     /// Present `ticks` behind the newest local input from the next frame on
     /// (getgud's `Session::set_present_delay`), this round and the rounds
     /// after; the next input decided tells the other peer
-    /// (`protocol::Element::Delay`).
+    /// (`protocol::Element::Tick`).
     pub fn set_present_delay(&mut self, ticks: u32) {
         self.config.present_delay = ticks;
         self.session.set_present_delay(ticks);
@@ -454,12 +450,12 @@ mod tests {
     #[test]
     fn inputs_running_past_the_horizon_end_the_match() {
         let mut peer = Peer::new(BattleWorld::new(standin(), 0), PeerConfig::new(0, 8));
-        let mut rogue = InputLink::<u32>::new(protocol::HORIZON);
+        let mut rogue = InputLink::new(protocol::HORIZON);
         let mut delivered = Vec::new();
         let mut sent = 0;
         let result = loop {
             for _ in 0..100 {
-                rogue.push(&0, 0);
+                rogue.push(0, None, 0);
             }
             sent += 100;
             let r = peer.receive(&rogue.datagram(sent), sent);

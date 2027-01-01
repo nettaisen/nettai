@@ -126,7 +126,7 @@ fn a_cut_file_reads_to_its_cut() {
     let ticks = ticks();
     let bytes = written(&ticks);
     let start = written(&[]).len();
-    // (Tick 180's record: its control, its input, then its digest.)
+    // (Tick 180's record: its control, its digest, then its input.)
     let at = written(&ticks[..180]).len();
     let r = Replay::read(&bytes[..at + 3]).unwrap();
     assert_eq!((r.ticks.len(), r.end), (180, End::Cut));
@@ -164,7 +164,7 @@ fn a_file_that_doesnt_read_is_refused_as_what_it_is() {
     assert!(Replay::read(&patched).is_ok());
     let mut bits = bytes.clone();
     bits[start] |= 0x80;
-    assert_eq!(Replay::read(&bits).unwrap_err(), ReadError::Damaged("tick 0: its record's bits 0x9b are none a writer writes".into()));
+    assert_eq!(Replay::read(&bits).unwrap_err(), ReadError::Damaged("tick 0: its record's bits 0xaf are none a writer writes".into()));
     let mut more = bytes.clone();
     more.push(0);
     assert_eq!(refused(&more), "1 bytes after the set's end");
@@ -179,14 +179,14 @@ fn a_writer_refuses_a_tick_after_the_set() {
     assert!(w.tick(&Tick::default()).is_err());
 }
 
-/// Each mark is its number in the control byte's bits 4 and 5, with the
+/// Each mark is its number in the control byte's low two bits, with the
 /// digest after all but none.
 #[test]
 fn marks_read_back() {
     let ticks = [Mark::None, Mark::Check(5), Mark::RoundEnded(6), Mark::SetEnded(7)].map(|mark| Tick { mark, ..Tick::default() });
     let bytes = written(&ticks);
     let start = written(&[]).len();
-    assert_eq!([0, 1, 10, 19].map(|at| bytes[start + at]), [0x00, 0x10, 0x20, 0x30]);
+    assert_eq!([0, 1, 10, 19].map(|at| bytes[start + at]), [0x00, 0x03, 0x01, 0x02]);
     assert_eq!((bytes[start + 2], bytes[start + 11], bytes[start + 20], bytes.len()), (5, 6, 7, start + 28));
     assert_eq!(Replay::read(&bytes).unwrap().ticks, ticks);
     assert_eq!(ticks.map(|t| t.mark.digest()), [None, Some(5), Some(6), Some(7)]);
@@ -238,7 +238,7 @@ fn a_head_reads_whatever_follows_it() {
 }
 
 /// A side's input delay is written as it changes, a byte after the inputs
-/// (control bit 2 for side 0, 3 for side 1), and carried by the reader; an
+/// (control bit 4 for side 0, 5 for side 1), and carried by the reader; an
 /// input is LEB128: A alone one byte, a word with a custom screen's choice
 /// (bits 14 to 19) three, any 32-bit word at most five; a word cut short is
 /// the file's cut, one past 32 bits damage.
@@ -257,10 +257,10 @@ fn input_delays_and_inputs_read_back() {
     let start = written(&[]).len();
     // Side 0's delay alone; side 0's input alone (three bytes); both
     // delays and side 1's input (a byte); side 0's input (five bytes).
-    assert_eq!(bytes[start..start + 2], [0x04, 4]);
-    assert_eq!(bytes[start + 2..start + 6], [0x01, 0x81, 0x80, 0x31]);
-    assert_eq!(bytes[start + 6..start + 10], [0x0E, 0x01, 2, 7]);
-    assert_eq!(bytes[start + 10..start + 16], [0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]);
+    assert_eq!(bytes[start..start + 2], [0x10, 4]);
+    assert_eq!(bytes[start + 2..start + 6], [0x04, 0x81, 0x80, 0x31]);
+    assert_eq!(bytes[start + 6..start + 10], [0x38, 0x01, 2, 7]);
+    assert_eq!(bytes[start + 10..start + 16], [0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]);
     let r = Replay::read(&bytes).unwrap();
     assert_eq!(r.ticks, ticks);
     // Cut inside side 0's input: the ticks before it.
@@ -268,6 +268,6 @@ fn input_delays_and_inputs_read_back() {
     assert_eq!((r.ticks.len(), r.end), (1, End::Cut));
     // Past 32 bits.
     let mut past = bytes[..start + 10].to_vec();
-    past.extend_from_slice(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x1F]);
+    past.extend_from_slice(&[0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0x1F]);
     assert_eq!(refused(&past), "an input in its input is past 32 bits");
 }

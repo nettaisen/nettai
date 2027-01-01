@@ -1350,7 +1350,7 @@ mod tests {
         // The host has loaded and waits for the joiner; a frame of the first
         // match, come late, isn't the joiner starting.
         seats[0].lobby.set_loaded();
-        let late = frame_datagram(first[0].seed, &[0, 0, 0]);
+        let late = frame_datagram(first[0].number, &[0, 0, 0]);
         for _ in 0..20 {
             seats[0].lobby.receive(Instant::now(), &late);
             assert_eq!([seats[0].frame(|_| PlayerTick::default()), seats[1].frame(|_| PlayerTick::default())], loading, "a frame of the match before starts nothing");

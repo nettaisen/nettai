@@ -107,7 +107,7 @@
 //!    match's channel ([`Lobby::channel`], a `netplay::Channel` for a
 //!    `NetPlayer`), the lobby hands the frames that come to it and puts the
 //!    frames it sends among [`Lobby::outgoing`]'s ([`Status::Playing`]). A
-//!    frame says which match it is of, by the match's seed
+//!    frame says which match it is of, by the match's number
 //!    ([`frame_datagram`]): one of a match that is over, come late, is
 //!    nobody's.
 //!
@@ -127,8 +127,7 @@
 //!    still need it to end the match (the inputs it hadn't acknowledged, or
 //!    the word that the player left the match).
 //!
-//! A **Refuse** ends it: the compatibility fields, a reason and, for a log,
-//! the detail. The peer that refuses and the one that is refused each end
+//! A **Refuse** ends it: the compatibility fields and a reason. The peer that refuses and the one that is refused each end
 //! with a [`Failure`], whose [`Reason`] is what a host tells its player, in
 //! its own words. A player who leaves says so the same way
 //! ([`Lobby::leave`]), from the lobby, from a match or after one: that ends
@@ -163,13 +162,12 @@ pub const RESEND: Duration = Duration::from_millis(100);
 #[repr(u8)]
 pub enum Kind {
     /// A frame of a match's protocol (`nettai_netplay::protocol::Frame`),
-    /// after the seed of the match it is of ([`frame_datagram`]).
+    /// after the number of the match it is of ([`frame_datagram`]).
     Frame = 0,
     Lobby = 1,
     Hello = 2,
     Reveal = 3,
-    /// Why a peer won't play: its compatibility fields, a reason, and the
-    /// detail as UTF-8 text.
+    /// Why a peer won't play: its compatibility fields and a reason.
     Refuse = 4,
     /// How far a peer is with loading the agreed match.
     Loading = 5,
@@ -202,25 +200,23 @@ impl Role {
     }
 }
 
-/// A match's frame as the link carries it: its kind, the seed of the match
-/// it is of (four bytes, the least first), then the frame. The seed tells
+/// A match's frame as the link carries it: its kind, the number of the
+/// match it is of ([`Agreement::number`]), then the frame. The number tells
 /// one match's frames from another's on the same link: the two players of
 /// a match play another without a new link ([`Lobby::reopen`]), and a frame
 /// of the one before, come late, is none of the next one's.
-pub fn frame_datagram(seed: u32, frame: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(5 + frame.len());
-    out.push(Kind::Frame as u8);
-    out.extend_from_slice(&seed.to_le_bytes());
+pub fn frame_datagram(number: u8, frame: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(2 + frame.len());
+    out.extend_from_slice(&[Kind::Frame as u8, number]);
     out.extend_from_slice(frame);
     out
 }
 
-/// The frame `datagram` carries, if it is a frame of the match of `seed`
+/// The frame `datagram` carries, if it is a frame of the match of `number`
 /// ([`frame_datagram`]).
-pub fn match_frame(seed: u32, datagram: &[u8]) -> Option<&[u8]> {
-    let (&kind, body) = datagram.split_first()?;
-    let (of, frame) = body.split_first_chunk::<4>()?;
-    (kind == Kind::Frame as u8 && u32::from_le_bytes(*of) == seed).then_some(frame)
+pub fn match_frame(number: u8, datagram: &[u8]) -> Option<&[u8]> {
+    let (&[kind, of], frame) = datagram.split_first_chunk::<2>()?;
+    (kind == Kind::Frame as u8 && of == number).then_some(frame)
 }
 
 /// The battle simulation's version (`nettai-battle`'s).
@@ -312,6 +308,18 @@ impl Refusal {
             Reason::TheirBuild { .. } => Refusal::Build,
             Reason::Left => Refusal::Left,
             Reason::YourBuild { .. } | Reason::OpponentLeft | Reason::NoAnswer | Reason::Protocol => Refusal::Protocol,
+        }
+    }
+
+    /// What the peer that is refused logs of it.
+    fn detail(self) -> &'static str {
+        match self {
+            Refusal::Version => "it runs another version",
+            Refusal::Game => "it plays another game",
+            Refusal::Content => "it plays other content",
+            Refusal::Protocol => "the handshake wasn't kept",
+            Refusal::Build => "this player's build breaks a rule",
+            Refusal::Left => "its player left",
         }
     }
 
@@ -700,6 +708,10 @@ fn rounds_of(wins: u8) -> Vec<RoundSettings> {
 pub struct Agreement {
     pub settings: Settings,
     pub seed: u32,
+    /// Which of the link's matches it is, for its frames: the lowest byte
+    /// of the host's lobby revision it is of. Both peers have it, and the
+    /// host's lobby is of a later revision before it agrees another.
+    pub number: u8,
     pub sides: [Side; 2],
     pub side: usize,
     pub set: Set,
@@ -783,7 +795,7 @@ fn keep(frames: &mut VecDeque<Vec<u8>>, frame: Vec<u8>) {
 /// it goes nowhere.
 pub struct MatchChannel {
     wire: Arc<Mutex<Wire>>,
-    seed: u32,
+    number: u8,
     taken: Vec<u8>,
 }
 
@@ -793,7 +805,7 @@ impl Channel for MatchChannel {
         if Arc::strong_count(&self.wire) == 1 {
             return Ok(());
         }
-        let datagram = frame_datagram(self.seed, frame);
+        let datagram = frame_datagram(self.number, frame);
         let mut wire = lock(&self.wire);
         wire.last = Some(datagram.clone());
         if wire.outgoing.len() >= MOST_FRAMES {
@@ -1258,7 +1270,6 @@ impl Lobby {
             let mut w = Writer(&mut refusal);
             self.compat.write(&mut w);
             w.put(&(Refusal::saying(&failure.reason) as u8));
-            w.put(&failure.detail);
             for _ in 0..3 {
                 self.outgoing.push(refusal.clone());
             }
@@ -1352,7 +1363,7 @@ impl Lobby {
             return None;
         }
         self.playing = true;
-        Some(MatchChannel { wire: self.wire.clone(), seed: a.seed, taken: Vec::new() })
+        Some(MatchChannel { wire: self.wire.clone(), number: a.number, taken: Vec::new() })
     }
 
     /// Back to the lobby after the match this lobby started: its set is
@@ -1448,7 +1459,7 @@ impl Lobby {
     /// never agreed, is nobody's.
     fn heard_frame(&mut self, datagram: &[u8]) {
         let Phase::Done(a) = &self.phase else { return };
-        let Some(frame) = match_frame(a.seed, datagram) else { return };
+        let Some(frame) = match_frame(a.number, datagram) else { return };
         self.their_frame = true;
         keep(&mut lock(&self.wire).incoming, frame.to_vec());
     }
@@ -1505,8 +1516,15 @@ impl Lobby {
             let detail = format!("the other side refused, speaking netplay protocol {} (this one speaks {})", theirs.protocol, self.compat.protocol);
             return self.fail(Failure { reason: Reason::DifferentVersion, detail }, false);
         }
-        let (Ok(reason), Ok(detail)) = (r.get::<u8>(), r.get::<String>()) else { return };
-        let reason = Refusal::of(reason).map_or(Reason::Protocol, |r| r.heard(&theirs, &self.problems));
+        let Ok(reason) = r.get::<u8>() else { return };
+        let refusal = Refusal::of(reason).unwrap_or(Refusal::Protocol);
+        let reason = refusal.heard(&theirs, &self.problems);
+        // (The detail is this peer's own: what it finds the two differ in,
+        // where that is why, or what the reason says.)
+        let detail = match self.compat.mismatch(&theirs) {
+            Some(found) if found.reason == reason => found.detail,
+            _ => refusal.detail().to_string(),
+        };
         self.fail(Failure { reason, detail: format!("the other side refused: {detail}") }, false);
     }
 
@@ -1861,7 +1879,7 @@ impl Lobby {
         let their_name = self.their_name().unwrap_or("").to_string();
         let names = if me == 0 { [self.name.clone(), their_name] } else { [their_name, self.name.clone()] };
         // (The sides as the match plays them: the match's own.)
-        Ok(Agreement { settings: c.settings.clone(), seed, sides: m.sides.clone(), side: me, set, m, names, answer: c.reveal.clone() })
+        Ok(Agreement { settings: c.settings.clone(), seed, number: if me == 0 { c.revisions.0 } else { c.revisions.1 } as u8, sides: m.sides.clone(), side: me, set, m, names, answer: c.reveal.clone() })
     }
 }
 
@@ -2083,7 +2101,7 @@ mod tests {
         run(&mut lobbies, now, 4, &mut |_, _| {});
         let [h, j] = [0, 1].map(|i| failed(&mut lobbies[i], now));
         assert_eq!(j.reason, Reason::DifferentContent);
-        assert!(h.reason == Reason::DifferentContent && h.detail.contains("can't be had"), "{h:?}");
+        assert!(h.reason == Reason::DifferentContent && h.detail.starts_with("the other side refused: the other side plays exe6 "), "{h:?}");
     }
 
     /// Peers whose background pools differ (their content's series the same), each waiting on content, neither
@@ -2142,7 +2160,7 @@ mod tests {
         let [h, j] = [0, 1].map(|i| failed(&mut lobbies[i], now));
         assert!(j.reason == Reason::DifferentContent && j.detail.starts_with("can't play: the other side has other backgrounds"), "{j:?}");
         assert!(j.detail.ends_with("this side couldn't take every game's newest content: exe5's newest content couldn't be downloaded (no connection)"), "{j:?}");
-        assert!(h.reason == Reason::DifferentContent && h.detail.starts_with("the other side refused: can't play:") && h.detail.contains("exe5's newest"), "{h:?}");
+        assert!(h.reason == Reason::DifferentContent && h.detail.starts_with("the other side refused: the other side has other backgrounds"), "{h:?}");
     }
 
     /// Each player's name goes to the other, cut to its length and without
@@ -2796,7 +2814,7 @@ mod tests {
         assert!(j.detail.starts_with("can't play: the other player's side breaks the rules: "), "{j:?}");
         let Reason::YourBuild { problems } = &h.reason else { panic!("{h:?}") };
         assert_eq!(whats(problems), [banned]);
-        assert!(h.detail.starts_with("the other side refused: can't play: the other player's side breaks the rules: "), "{h:?}");
+        assert_eq!(h.detail, "the other side refused: this player's build breaks a rule");
     }
 
     /// A Reveal that isn't what its peer committed to is refused, a
@@ -2818,7 +2836,7 @@ mod tests {
             let host = failed(&mut lobbies[0], Instant::now());
             assert_eq!((host.reason, host.detail.as_str()), (Reason::Protocol, "can't play: the other side's Reveal doesn't match its commitment"), "{what}");
             let join = failed(&mut lobbies[1], Instant::now());
-            assert_eq!((join.reason, join.detail.as_str()), (Reason::Protocol, "the other side refused: can't play: the other side's Reveal doesn't match its commitment"), "{what}");
+            assert_eq!((join.reason, join.detail.as_str()), (Reason::Protocol, "the other side refused: the handshake wasn't kept"), "{what}");
         }
     }
 
@@ -2946,7 +2964,7 @@ mod tests {
         assert_eq!((h.reason, h.detail), (Reason::DifferentVersion, format!("the other side refused, speaking netplay protocol {other_proto} (this one speaks {v})")));
         let [h, j] = cant(&|l| l[1].compat.engine = "0.0.0".into());
         assert_eq!((j.reason, j.detail), (Reason::DifferentVersion, format!("can't play: the other side runs nettai {ENGINE}, this one 0.0.0: both must run 0.0.x")));
-        assert_eq!((h.reason, h.detail), (Reason::DifferentVersion, format!("the other side refused: can't play: the other side runs nettai {ENGINE}, this one 0.0.0: both must run 0.0.x")));
+        assert_eq!((h.reason, h.detail), (Reason::DifferentVersion, format!("the other side refused: the other side runs nettai 0.0.0, this one {ENGINE}: both must run {}.x", netplay_line(ENGINE))));
         // Another game: each is told the other's.
         let [h, j] = cant(&|l| l[1].compat.game = "exe5".into());
         assert_eq!((j.reason, j.detail.as_str()), (Reason::DifferentGame { theirs: "exe6".into() }, "can't play: the other side plays exe6, this one exe5: a match is of one game"));
@@ -2954,7 +2972,7 @@ mod tests {
         let [h, j] = cant(&|l| l[1].compat.content.minor += 1);
         let theirs = ContentVersion { minor: mine.minor + 1, ..mine };
         assert_eq!((j.reason, j.detail), (Reason::DifferentContent, format!("can't play: the other side plays exe6 {mine}, this one {theirs}: both must play {}.x", theirs.series())));
-        assert_eq!((h.reason, h.detail), (Reason::DifferentContent, format!("the other side refused: can't play: the other side plays exe6 {mine}, this one {theirs}: both must play {}.x", theirs.series())));
+        assert_eq!((h.reason, h.detail), (Reason::DifferentContent, format!("the other side refused: the other side plays exe6 {theirs}, this one {mine}: both must play {}.x", mine.series())));
         // A patch version apart, they play.
         let mut lobbies = pair(&content, [s.clone(), s.clone()], [side(&content, 3), side(&content, 4)]);
         lobbies[1].compat.content.patch += 1;
@@ -2963,7 +2981,7 @@ mod tests {
         // Another background pool (other content beside the game's: a round may be drawn on any game's).
         let [h, j] = cant(&|l| l[1].compat.backgrounds ^= 1);
         assert!(j.reason == Reason::DifferentContent && j.detail.starts_with("can't play: the other side has other backgrounds"), "{j:?}");
-        assert!(h.reason == Reason::DifferentContent && h.detail.starts_with("the other side refused: can't play: the other side has other backgrounds"), "{h:?}");
+        assert!(h.reason == Reason::DifferentContent && h.detail.starts_with("the other side refused: the other side has other backgrounds"), "{h:?}");
         let [h, j] = cant(&|l| l[1].compat.role = Role::Host);
         assert_eq!((j.reason, j.detail.as_str()), (Reason::Protocol, "can't play: both sides host: one hosts and the other joins"));
         assert_eq!(h.reason, Reason::Protocol);
@@ -3025,13 +3043,13 @@ mod tests {
             run(&mut lobbies, now, 1, &mut |_, _| {});
             assert_eq!(failed(&mut lobbies[1], now).reason, Reason::Left, "{stage}");
             let host = failed(&mut lobbies[0], now);
-            assert_eq!((host.reason, host.detail.as_str()), (Reason::OpponentLeft, "the other side refused: this player left"), "{stage}");
+            assert_eq!((host.reason, host.detail.as_str()), (Reason::OpponentLeft, "the other side refused: its player left"), "{stage}");
         }
     }
 
     /// The two players of a match play another in the same lobby. Each
     /// takes the started match's channel, once, and the lobby carries the
-    /// match's frames, each marked with the match's seed. Back in the lobby
+    /// match's frames, each marked with the match's number. Back in the lobby
     /// after it (the match's channels cut off), the settings are as they
     /// were and nobody is ready; what a peer said before the match, come
     /// late, is older than what it says now. One brings another build; both
@@ -3067,9 +3085,9 @@ mod tests {
         channels[0].send(b"a frame").unwrap();
         run(&mut lobbies, now, 1, &mut |from, d| {
             if d[0] == Kind::Frame as u8 {
-                assert_eq!((from, match_frame(first[0].seed, d)), (0, Some(&b"a frame"[..])));
-                assert_eq!(match_frame(first[0].seed ^ 1, d), None);
-                assert_eq!(*d, frame_datagram(first[0].seed, b"a frame"));
+                assert_eq!((from, match_frame(first[0].number, d)), (0, Some(&b"a frame"[..])));
+                assert_eq!(match_frame(first[0].number ^ 1, d), None);
+                assert_eq!(*d, frame_datagram(first[0].number, b"a frame"));
             }
         });
         assert_eq!(channels[1].recv().unwrap(), Some(&b"a frame"[..]));
@@ -3085,7 +3103,7 @@ mod tests {
         // (A channel of the match before says nothing more, and hears
         // nothing.)
         channels[0].send(b"late").unwrap();
-        lobbies[1].receive(now, &frame_datagram(first[0].seed, b"late"));
+        lobbies[1].receive(now, &frame_datagram(first[0].number, b"late"));
         run(&mut lobbies, now, 4, &mut |_, d| assert!(!d.ends_with(b"late"), "a channel of the match before says nothing more"));
         assert_eq!(channels[1].recv().unwrap(), None);
         assert!(lobbies.iter_mut().all(|l| matches!(l.poll(now), Status::Pending)));
@@ -3102,6 +3120,8 @@ mod tests {
         load(&mut lobbies, now);
         let second = [0, 1].map(|i| started(&mut lobbies[i], now));
         assert_ne!(second[0].seed, first[0].seed, "another match, another seed");
+        assert_ne!(second[0].number, first[0].number, "and another number");
+        assert_eq!(second[0].number, second[1].number);
         assert_eq!((second[0].seed, &second[0].m), (second[1].seed, &second[1].m));
         assert_eq!(second[0].sides, [sides[0].clone(), another]);
         assert!(second[0].open_setups() && second[0].settings == s);
@@ -3131,7 +3151,7 @@ mod tests {
         let mut lobbies = pair(&content, [s.clone(), s.clone()], [side(&content, 3), side(&content, 4)]);
         run(&mut lobbies, now, 20, &mut |_, _| {});
         load(&mut lobbies, now);
-        let first = started(&mut lobbies[0], now).seed;
+        let first = started(&mut lobbies[0], now).number;
         let [mut host, mut joiner] = lobbies.each_mut().map(|l| l.channel().expect("the match's channel"));
         // The match: frames each way. The host's player says its last, and
         // is dropped (its set is over); the host is back in the lobby.
@@ -3183,7 +3203,7 @@ mod tests {
         lobbies[1].set_ready(true);
         run(&mut lobbies, now, 20, &mut |_, _| {});
         let Status::Loading(a) = lobbies[0].poll(now) else { panic!("agreed again") };
-        let second = a.seed;
+        let second = a.number;
         assert_ne!(second, first);
         lobbies[0].set_loaded();
         run(&mut lobbies, now, 2, &mut |_, _| {});
@@ -3246,14 +3266,14 @@ mod tests {
         });
         assert_eq!(starts(&mut lobbies), [true, false]);
         // (Not a frame of some other match's.)
-        let seed = started(&mut lobbies[0], now).seed;
-        lobbies[1].receive(now, &frame_datagram(seed ^ 1, &[0, 0, 0]));
+        let number = started(&mut lobbies[0], now).number;
+        lobbies[1].receive(now, &frame_datagram(number ^ 1, &[0, 0, 0]));
         assert_eq!(starts(&mut lobbies), [true, false]);
-        lobbies[1].receive(now, &frame_datagram(seed, &[0, 0, 0]));
+        lobbies[1].receive(now, &frame_datagram(number, &[0, 0, 0]));
         assert_eq!(starts(&mut lobbies), [true, true]);
         // (A frame before the match is agreed starts nothing.)
         let mut early = Lobby::new(Role::Join, &content, rulesets(), s, side(&content, 3), 7, Duration::from_secs(10));
-        early.receive(now, &frame_datagram(seed, &[0, 0, 0]));
+        early.receive(now, &frame_datagram(number, &[0, 0, 0]));
         assert!(matches!(early.poll(now), Status::Pending) && !early.their_loaded());
     }
 
@@ -3325,8 +3345,8 @@ mod tests {
         // the host hears it.)
         let why = format!("can't play: the two programs set the agreed match up differently (its start's digest {ours:016x} here, {theirs:016x} there): they aren't the same engine");
         let [host, join] = [0, 1].map(|i| failed(&mut lobbies[i], now));
-        assert_eq!((join.reason, join.detail), (Reason::DifferentVersion, why.clone()));
-        assert_eq!((host.reason, host.detail), (Reason::DifferentVersion, format!("the other side refused: {why}")));
+        assert_eq!((join.reason, join.detail), (Reason::DifferentVersion, why));
+        assert_eq!((host.reason, host.detail), (Reason::DifferentVersion, "the other side refused: it runs another version".to_string()));
         assert!(lobbies.iter_mut().all(|l| !matches!(l.poll(now), Status::Start(_))));
     }
 

@@ -727,6 +727,6 @@ mod tests {
         let (h, j) = (failure(&mut peers[0]), failure(&mut peers[1]));
         assert_eq!((h.reason.clone(), j.reason.clone()), (Reason::DifferentContent, Reason::DifferentContent));
         assert!(h.detail.starts_with("can't play: the other side has other backgrounds") && h.detail.contains(&failed), "{h:?}");
-        assert!(j.detail.starts_with("the other side refused: can't play:") && j.detail.contains(&failed), "{j:?}");
+        assert!(j.detail.starts_with("the other side refused: the other side has other backgrounds"), "{j:?}");
     }
 }

@@ -25,13 +25,12 @@
 //!   (its player's side, snapshots, prediction, a tick that panics stopping
 //!   the battle), generic over a [`Game`], and the [`Observer`] that sees
 //!   every tick it simulates, every rewind and every tick that settles;
-//! - [`battle`]: [`nettai_battle::Battle`] as a game, on the engine's per-tick
-//!   input record, and the sound cue feed;
+//! - [`cues`]: the sound cue feed;
 //! - [`standin`]: a battle stepped on the tick words alone (the buttons,
 //!   a switch request, a custom screen's choice), for live netplay and
 //!   synthetic matches;
 //! - [`protocol`]: nettai's rennet protocol: the elements a player's stream
-//!   carries (ticks, round and match markers, the sender's present delay),
+//!   carries (ticks, with the sender's present delay, and round and match marks),
 //!   the per-frame
 //!   meta (the tick advantage), their byte-minimal codecs, the horizon;
 //! - [`wire`]: byte codecs for the engine types that travel (a recorded
@@ -55,7 +54,7 @@
 /// `nettai-netplay`'s version (`Cargo.toml`). Same as [`protocol::VERSION`].
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub mod battle;
+pub mod cues;
 pub mod link;
 pub mod network;
 pub mod peer;
@@ -79,10 +78,9 @@ const _: () = {
     const fn send<T: Send>() {}
     const fn send_sync<T: Send + Sync>() {}
     send_sync::<BattleState>();
-    send_sync::<battle::PlayerInput>();
-    send_sync::<battle::CueFeed>();
-    send::<BattleWorld<nettai_battle::Battle, battle::CueFeed>>();
-    send::<Session<BattleWorld<nettai_battle::Battle, battle::CueFeed>>>();
+    send_sync::<cues::CueFeed>();
+    send::<BattleWorld<standin::StandInBattle, cues::CueFeed>>();
+    send::<Session<BattleWorld<standin::StandInBattle, cues::CueFeed>>>();
     send::<Session<BattleWorld<standin::StandInBattle>>>();
-    send::<Peer<nettai_battle::Battle, battle::CueFeed>>();
+    send::<Peer<standin::StandInBattle, cues::CueFeed>>();
 };
