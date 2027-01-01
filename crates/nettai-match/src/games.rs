@@ -1106,6 +1106,70 @@ fn the_fourth_switch_is_refused() {
     assert_eq!((b.party[0].switches, b.party[0].active), (3, 1));
 }
 
+/// Switching from ColonelSoul MegaMan to a party partner on the custom screen
+/// hides the soul's Arm Change slot, so pressing OK must not try to read it.
+#[test]
+fn a_custom_screen_switch_out_of_colonel_soul_confirms_without_error() {
+    use nettai_battle::battle::mode;
+    use nettai_battle::custom::screen::Phase;
+    use nettai_battle::input::{CustomScreenChoice, Keys, PlayerTick};
+    let content = exe5_content();
+    let left = exe5(&TANGO_EXE5, r#"party = [{ navi = "protoman" }]"#);
+    let m = parse(&content, &left, &exe5(&TANGO_EXE5, "")).unwrap();
+    let mut b = nettai_battle::Battle::new(m.round(&content, 0x5EED), content.clone());
+    let ok = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
+    for _ in 0..400 {
+        if b.round.mode == mode::FIGHTING && !b.paused && !b.is_dimmed() {
+            break;
+        }
+        b.tick(&[ok, ok], Default::default());
+    }
+    let colonel_soul = b
+        .content
+        .defs
+        .forms
+        .iter()
+        .enumerate()
+        .find(|(_, f)| f.key.ends_with("colonel_soul"))
+        .map(|(i, _)| nettai_content_api::FormHandle(i as u16))
+        .expect("colonel_soul form");
+    b.stats[0].form = colonel_soul;
+    b.gauge.value = nettai_battle::hud::CustomGauge::FULL;
+    for t in 0..300u32 {
+        if b.round.mode == mode::CUSTOM
+            && b.custom.sides[0].screen.is_some_and(|s| s.phase == Phase::Choosing)
+        {
+            break;
+        }
+        let k = if b.round.mode != mode::CUSTOM && t % 2 == 0 { Keys::L } else { Keys::empty() };
+        b.tick(&[PlayerTick::buttons(k), Default::default()], Default::default());
+    }
+    assert_eq!(b.round.mode, mode::CUSTOM);
+    assert!(b.custom.sides[0].screen.is_some_and(|s| s.phase == Phase::Choosing));
+    // Switch to ProtoMan on the custom screen, then confirm with OK.
+    ask_switch(&mut b, 1);
+    for _ in 0..120 {
+        if b.custom.sides[0].screen.is_some_and(|s| s.phase == Phase::Choosing && s.member == Some(1)) {
+            break;
+        }
+        b.tick(&Default::default(), Default::default());
+    }
+    assert_eq!(
+        b.custom.sides[0].screen.and_then(|s| s.member),
+        Some(1),
+        "custom screen should have switched to ProtoMan"
+    );
+    for _ in 0..240 {
+        if b.round.mode == mode::FIGHTING && navi_key(&b, 0) == "protoman" {
+            break;
+        }
+        b.tick(&[ok, ok], Default::default());
+    }
+    assert!(b.round_end().is_none(), "battle must not error on OK after ColonelSoul party switch");
+    assert_eq!(b.round.mode, mode::FIGHTING);
+    assert_eq!(navi_key(&b, 0), "protoman");
+}
+
 /// A side without partners: a switch request is nothing (its input record
 /// keeps none), and the battle goes as one without it.
 #[test]
