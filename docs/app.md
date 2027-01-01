@@ -305,8 +305,9 @@ game's own plays on unheard under a remix, and a remix turned on is run to where
 
 **A party battle's party** (`battle/party.rs`, nettai-frontend's `party`; EXE5 DS's bottom screen, its party panel:
 docs/design/exe5ds-map.md §4.2). Where the player's side has partners, the window shows the party beside the battle, in
-the deck's two switches under the player's plate (`SwitchPiece`, the halves of one tile, with a tab of how many changes
-are left, `SwitchesLeft`; the plates trade places as the navi changes, `Trade`), or without the deck in the battle's
+the deck's two switches on the player's own side (`SwitchPiece`, with a tab of how many changes are left, `SwitchesLeft`;
+docs/design/battle-deck.md says where; the plates trade places as the navi changes, each going over from the one's shape to
+the other's, `Trade`), or without the deck in the battle's
 own picture (below). The member on the field isn't among them, the battle's own picture shows it. On a phone without the
 deck, under MENU, the switches' two buttons of the pad too (its bits 14 and 15), each with the member it
 names, its face, its HP and a bar of it, and the pips between them. All of it is read from the battle each frame through the frontend (`party::view`: the navi on

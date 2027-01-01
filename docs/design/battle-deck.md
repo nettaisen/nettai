@@ -64,7 +64,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   after (`LinkHistory::warns`), and while the link is down, how long in the opponent's HP's place. A press on the
   opponent's plate opens its panel at any time.
 - **A line of the host's** (the wait for an opponent, docs/design/app-ui.md §2.108) goes under the strip, between the
-  telops; upright in the row under the field, after a party battle's switches, a description taking its place (`Room::notice`).
+  telops; upright in the row under the field, after a navi's switch there, a description taking its place (`Room::notice`).
 - **The custom gauge** (from mockups of 2026-12-31) is flat, right up to the plates with no fade or line there. It fills in white, its end an arrow with two more ahead of it, and the turn dark over it. One that fills fast is FastGauge's yellow with three arrows ahead, a slow one SlowGauge's green with one, for as long
   as it does (`CustomGauge::rate`). As a chip changes that, while the game has its arrow at its gauge, a tab under it
   names it, and arrows in flat steps of that color, white at their head, run along all of it in the filling's place, quickly or slowly (picked from mockups). Full it stays in its color, with dark
@@ -143,9 +143,15 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **A soul's chip** (EXE4's, first in the hand of who unites) has the soul's own art, there being no other of it.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches in the same place on both screens, each a small plate with its navi's emotion window as the players' have it, HP and HP bar, with the round's switches left, which
-  the members share, once at their end: under the player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
-  strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
+- **A party battle** has the two switches as one block on their player's own side (from mockups of 2026-12-31): each with its
+  navi's emotion window, its HP beside that and the bar under both, and under the block, at its left edge, how many changes the
+  round still has (`Places::party`). They were the halves of a tile as wide as the plate, which a finger missed.
+  - In a window they are one over the other under the player's plate, each as big as Custom's button on a phone, their keys at
+    their corners. The player's own telop goes over them while it is up (no switch is made then).
+  - On a phone held sideways they are the same, right over the pad, and the menu's button is over them under the plate.
+  - Upright they are in a row with Custom, the three as wide as each other, between the queue and the pad, which is lower by what
+    they need; on the custom screen at the left under OK. Watched, with no pad, they are on the strip under the field.
+  A finger has a little more than each (`reach`). By touch a switch takes only a finger that comes down on it: a thumb that slides
   onto it from another button switches nothing (`TouchPad`).
 
 **The buttons beside the cards** (picked from mockups on 2026-12-28) are in a card's order: the name and its key on one line, the
@@ -225,7 +231,7 @@ that is played into another's dimming.
 - A chip Arm Change takes goes from its place in the hand, which it leaves empty, into the button's, growing to all of it, and back
   when it is given back (`Item::held`). OK and the keys stay as they are while a button of the rules is at work. Unite has the
   turns its unison is for by its name, as Beast Out has its own.
-- A party's switches left are a row of leaning marks under its two switches, as wide as they are.
+- As a party's navi changes, its plate and its switch trade places, each going over from the one's shape to the other's (`Trade`).
 - What the keys or the mouse are on has the app's cursor, the brackets off its corners, and no line of its own.
 - The Dust chute, Shuffle and Arm Change are drawn by the app (`Sign`) on stripes: the game's pictures of them are their
   names over again. EXE5's capsules are chips, and cards as the hand's are; one that is used has the number of the chip

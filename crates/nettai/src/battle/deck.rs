@@ -20,7 +20,7 @@ use nettai_frontend::Player;
 use nettai_frontend::coming::{Coming, coming};
 use nettai_frontend::game::Graphics;
 use nettai_frontend::deck::{Decked, Item, Kind, Place, Room, Seat, Shape as Outline};
-use nettai_render::figures::{Edge, Shape};
+use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
@@ -204,18 +204,13 @@ fn plate_window(place: Place, factor: f32) -> (u32, u32) {
     (size(place.w), size(place.h))
 }
 
-/// The size in display pixels of the emotion window on the half of a party's tile at `place`, and the line between the halves
-/// across it (`SwitchPiece` in deck.slint has the same): as high as leaves the HP, and its control where one is named, their
-/// room beside the face (29 of the window's pixels by 14), at most as high as the tile.
-fn switch_window(place: Place, second: bool, factor: f32) -> ((u32, u32), Edge) {
-    let lean = nettai_frontend::deck::switch_lean(place);
-    // (The first's room is up to the middle of the line; the second's face starts at the line's foot.)
-    let room = if second { place.w + lean / 2.0 } else { place.w };
-    let beside = if room >= 100.0 { 57.0 } else { 34.0 };
-    let whole = Place { w: place.w + lean / 2.0 + 0.75, h: place.h.min((room - beside) * 14.0 / 29.0 + 2.0), ..place };
-    // (From the window's own corner, a unit in from the tile's.)
-    let line = |y: f32| (if second { 0.75 + lean * (1.0 - y / place.h) } else { whole.w - 0.75 - lean * y / place.h } - 1.0) * factor;
-    (plate_window(whole, factor), Edge { top: line(1.0), foot: line(whole.h - 1.0), after: second })
+/// The size in display pixels of the emotion window on a party's switch at `place` (`SwitchPiece` in deck.slint has the same):
+/// as high as leaves the bar its room under it, and the HP its own beside the face (29 of the window's pixels by 14).
+/// `plated`: how far that member is on its way to its player's `plate`.
+fn switch_window(place: Place, plate: Place, plated: f32, factor: f32) -> (u32, u32) {
+    let part = |own: f32, plate: f32| own + (plate - own) * plated;
+    let high = (place.h - 8.0).min((place.w - 44.0) * 14.0 / 29.0 + 2.0);
+    plate_window(Place { w: part(place.w, plate.w), h: part(high, plate.h), ..place }, factor)
 }
 
 /// About how much of a card's height its picture hasn't: the lines over and under it.
@@ -358,16 +353,6 @@ impl Trade {
         }
         Some((k, t * t * (3.0 - 2.0 * t)))
     }
-}
-
-/// Plate `own` in the place `to`, from the window's side on (`right`: the right one): as large as fits there with all that is
-/// on it, and about as wide for its height as it is.
-fn plate_in(own: Place, to: Place, right: bool) -> Place {
-    /// How much wider for its height a plate may be drawn: its face goes with it.
-    const WIDER: f32 = 1.15;
-    let scale = (to.w / own.w).min(to.h / own.h);
-    let (w, h) = (to.w.min(WIDER * own.w * scale), own.h * scale);
-    Place::new(if right { to.right() - w } else { to.x }, to.y + (to.h - h) / 2.0, w, h)
 }
 
 impl Glides {
@@ -572,10 +557,14 @@ impl Telops {
 /// the window animates as a row's values change is that piece's own change. In the order they are drawn.
 const GAUGE: usize = 0;
 const CLOCK: usize = 1;
-/// The plates, over the gauge's ends, and the party's two buttons.
-const PLATES: usize = 2;
+/// The navi changes left, a tab that comes from under the party's two buttons.
+const CHANGES: usize = 2;
+/// The plates, over the gauge's ends, and those buttons.
+const PLATES: usize = CHANGES + 1;
 const SWITCHES: usize = PLATES + 2;
-const BLANKS: usize = 8;
+const MENU: usize = SWITCHES + 2;
+const BUSTER: usize = MENU + 1;
+const BLANKS: usize = BUSTER + 1;
 const CARDS: usize = BLANKS + 10;
 const BESIDE: usize = CARDS + 10;
 const FORMS: usize = BESIDE + 6;
@@ -588,7 +577,9 @@ const REST: usize = UNDER + 1;
 /// The telops, the player's and the other's.
 const TELOPS: usize = REST + 4;
 const NEXT: usize = REST + 3;
-/// The player's plate on its way from a button of its party's, over that button's.
+/// The two of a party's members that trade places: the one that goes to its button, and over it the one that comes to the
+/// player's plate.
+const GOES: usize = REST + 7;
 const COMES: usize = REST + 12;
 const ROWS: usize = COMES + 1;
 
@@ -611,8 +602,8 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             // (The turn over the gauge.)
             Kind::Gauge => Some(GAUGE),
             Kind::Clock => Some(CLOCK),
-            Kind::Menu => Some(6),
-            Kind::Buster => Some(7),
+            Kind::Menu => Some(MENU),
+            Kind::Buster => Some(BUSTER),
             // (By its slot, 8 to 11, so one that goes moves no other's.)
             Kind::Chip | Kind::Button(_) if i.beside => i.slot.map(|s| BESIDE + s as usize - 8).filter(|&row| row < FORMS),
             // (Over the button it goes to.)
@@ -630,7 +621,7 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Next => Some(NEXT),
             Kind::Telop(k) => Some(TELOPS + k as usize),
             Kind::Description => Some(REST + 6),
-            Kind::SwitchesLeft => Some(REST + 7),
+            Kind::SwitchesLeft => Some(CHANGES),
             Kind::CounterHit(_) => Some(REST + 9),
             Kind::Mic => Some(REST + 10),
             Kind::Advance => Some(REST + 11),
@@ -793,7 +784,10 @@ impl DeckState {
         }
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
         touch.lay(items.iter().filter_map(|i| match press_of(i)? {
-            Press::Key(bit) => Some((bit, Rect { x: corner.0 + i.at.x, y: corner.1 + i.at.y, w: i.at.w, h: i.at.h })),
+            Press::Key(bit) => {
+                let at = reach(i);
+                Some((bit, Rect { x: corner.0 + at.x, y: corner.1 + at.y, w: at.w, h: at.h }))
+            }
             Press::Menu => None,
         }));
         let on = |p: Option<(f32, f32)>, i: &Item| p.is_some_and(|(x, y)| reach(i).holds(x, y)) && takes(i);
@@ -907,19 +901,46 @@ impl DeckState {
             self.moving = true;
             let place = |kind: Kind| of.0.iter().find(|i| i.kind == kind).map(|i| i.at);
             if let (Some(plate), Some(button)) = (place(Kind::Me), place(Kind::Switch(k as u8))) {
-                let mut goes = |row: usize, own: Place, from: Place, left: f32| {
-                    let from = plate_in(own, from, room.seat == Seat::Right);
-                    let part = |to: f32, from: f32| to + (from - to) * left;
-                    let item = &mut now[row];
-                    (item.x, item.y) = (part(own.x, from.x), part(own.y, from.y));
-                    (item.width, item.height) = (part(own.w, from.w), part(own.h, from.h));
-                    item.scale = item.height / own.h;
+                let from = now[PLATES].clone();
+                let tile = std::mem::take(&mut now[SWITCHES + k]);
+                (now[PLATES].kind, now[SWITCHES + k].kind) = (DeckKind::Nothing, DeckKind::Nothing);
+                // (The switch, `plated` of the way to the plate. Its way says that it switched.)
+                let on_way = |plated: f32, face: Option<slint::Image>| {
+                    let part = |own: f32, plate: f32| own + (plate - own) * plated;
+                    DeckItem {
+                        x: part(button.x, plate.x),
+                        y: part(button.y, plate.y),
+                        width: part(button.w, plate.w),
+                        height: part(button.h, plate.h),
+                        plated,
+                        plate: plate.h,
+                        picture: face.unwrap_or_default(),
+                        element: if from.on { from.element.clone() } else { Default::default() },
+                        over: false,
+                        down: false,
+                        held: false,
+                        moves: DeckMoves { lit: 0.0, ..tile.moves.clone() },
+                        ..tile.clone()
+                    }
                 };
-                goes(PLATES, plate, button, 1.0 - way);
-                goes(SWITCHES + k, button, plate, 1.0 - way);
-                // (Its way says that it switched.)
-                now[SWITCHES + k].moves.lit = 0.0;
-                now.swap(PLATES, COMES);
+                let of = side as usize & 1;
+                let face = |plated: f32, whose, mood: &str| {
+                    let size = switch_window(button, plate, plated, made.redrawn.unwrap_or(3.0));
+                    made.kit.pictures.window_on_way(b, of, whose, size, !tile.on, mood)
+                };
+                let left = u8::try_from(named[k]).ok().and_then(|at| b.party[of].member(at));
+                now[GOES] = DeckItem {
+                    tone: if tile.value <= tile.most / 4 { 2 } else { 0 },
+                    ..on_way(1.0 - way, left.and_then(|s| face(1.0 - way, (s.navi, s.form, false), "")))
+                };
+                let comes = on_way(way, face(way, self.plates[0].worn(b, of), &self.plates[0].mood));
+                now[COMES] = DeckItem {
+                    value: from.value,
+                    most: from.most,
+                    tone: from.tone,
+                    moves: DeckMoves { hp: from.moves.hp, trail: from.moves.trail, ..comes.moves.clone() },
+                    ..comes
+                };
             }
         }
         self.telops.come(&mut now);
@@ -963,7 +984,7 @@ impl DeckState {
         }
         // (Upright a description has the notice's place.)
         let described = room.shape == Outline::Upright && items.iter().any(|i| i.kind == Kind::Description);
-        let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_) | Kind::ChargedMove)));
+        let notice = room.notice(items.iter().any(|i| i.kind == Kind::ChargedMove || matches!(i.kind, Kind::Switch(_)) && !room.touch));
         view.set_notice_x(notice.x);
         view.set_notice_y(notice.y);
         view.set_notice_width(notice.w);
@@ -1156,7 +1177,7 @@ impl DeckState {
     fn window(&self, of: usize, b: &Battle, side: u8, at: Place, mine: bool, made: &Made) -> slint::Image {
         let (side, plate) = (side as usize & 1, &self.plates[of]);
         let size = plate_window(at, made.redrawn.unwrap_or(3.0));
-        made.kit.pictures.window(b, side, plate.worn(b, side), size, None, mine, &plate.mood).unwrap_or_default()
+        made.kit.pictures.window(b, side, plate.worn(b, side), size, mine, &plate.mood).unwrap_or_default()
     }
 
     /// The turns side `side` would be in soul `form` for: the soul's own (EXE4's), or those of the side's setup (EXE5's,
@@ -1432,13 +1453,14 @@ impl DeckState {
                 // (Lit as it names another.)
                 out.picked = at;
                 out.on = room.seat == Seat::Right;
-                (out.second, out.lean) = (k == 1, nettai_frontend::deck::switch_lean(i.at));
+                // (Upright the other is beside the first, at its corner.)
+                out.cornered = k == 1 || room.shape != Outline::Upright;
                 match usize::try_from(at).ok().and_then(|at| made.party.members.row_data(at)) {
                     Some(m) => {
                         // (Its plain face, as the game's own tabs of the party have it.)
                         let stats = u8::try_from(at).ok().and_then(|at| b.party[side as usize & 1].member(at));
-                        let (size, edge) = switch_window(i.at, k == 1, made.redrawn.unwrap_or(3.0));
-                        out.picture = stats.and_then(|s| pictures.window(b, side as usize, (s.navi, s.form, false), size, Some(edge), !out.on, "")).unwrap_or_default();
+                        let size = switch_window(i.at, i.at, 0.0, made.redrawn.unwrap_or(3.0));
+                        out.picture = stats.and_then(|s| pictures.window(b, side as usize, (s.navi, s.form, false), size, !out.on, "")).unwrap_or_default();
                         (out.value, out.most) = (m.hp, m.max_hp);
                     }
                     None => out.dim = true,
@@ -1533,11 +1555,15 @@ impl DeckState {
     }
 }
 
-/// Where a press is an item's: its place, and round the menu's small button a little more.
+/// Where a press is an item's: its place, and round the menu's small button and a party's switches a little more.
 fn reach(i: &Item) -> Place {
     match i.kind {
         // (As much as a finger needs.)
         Kind::Menu => Place::new(i.at.x - 4.0, i.at.y - 4.0, i.at.w + 8.0, i.at.h + 8.0),
+        // (Their tab under them too, but not each other's: the first is the one found where they meet.)
+        Kind::Switch(0) => Place::new(i.at.x - 6.0, i.at.y - 4.0, i.at.w + 6.0, i.at.h + 4.0),
+        Kind::Switch(_) => Place::new(i.at.x, i.at.y, i.at.w + 6.0, i.at.h + 11.0),
+        Kind::ChargedMove | Kind::BackSpecial => Place::new(i.at.x, i.at.y - 6.0, i.at.w, i.at.h + 17.0),
         _ => i.at,
     }
 }
@@ -1581,15 +1607,17 @@ mod tests {
         assert_eq!(trade.follow(Some(1), [0, 2], ms(700), false), None, "nothing moves");
     }
 
-    /// A plate in another's place is within it, at its own side's end.
+    /// A member on its way is what its button has at that end, and what the plate has at the other: its face goes on from the
+    /// one to the other.
     #[test]
-    fn a_plate_fits_in_anothers_place() {
-        let (plate, button) = (Place::new(64.0, 18.0, 230.0, 54.0), Place::new(181.0, 91.0, 113.0, 29.0));
-        for (own, to) in [(plate, button), (button, plate), (Place::new(12.0, 10.0, 188.0, 40.0), Place::new(12.0, 70.0, 86.0, 44.0)), (Place::new(12.0, 70.0, 86.0, 44.0), Place::new(12.0, 10.0, 188.0, 40.0))] {
-            for right in [false, true] {
-                let at = plate_in(own, to, right);
-                assert!(at.x >= to.x - 0.01 && at.right() <= to.right() + 0.01 && at.y >= to.y - 0.01 && at.bottom() <= to.bottom() + 0.01, "{own:?} in {to:?}: {at:?}");
-                assert!(if right { (at.right() - to.right()).abs() < 0.01 } else { at.x == to.x });
+    fn a_members_face_goes_from_one_place_to_the_other() {
+        for (plate, tile) in [(Place::new(64.0, 18.0, 230.0, 54.0), Place::new(64.0, 88.0, 124.0, 40.0)), (Place::new(16.0, 5.0, 172.0, 42.0), Place::new(16.0, 482.0, 117.0, 48.0))] {
+            assert_eq!(switch_window(tile, plate, 1.0, 3.0), plate_window(plate, 3.0));
+            let mut last = switch_window(tile, plate, 0.0, 3.0);
+            for part in 1..=20 {
+                let size = switch_window(tile, plate, part as f32 / 20.0, 3.0);
+                assert!(size.0 >= last.0 && size.0 - last.0 < 40 && size.1 >= last.1 && size.1 - last.1 < 10, "{last:?}, then {size:?}");
+                last = size;
             }
         }
     }

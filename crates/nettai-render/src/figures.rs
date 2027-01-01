@@ -387,29 +387,6 @@ pub fn mirrored(i: &Image) -> Image {
     Image { width: i.width, height: i.height, rgba: i.rgba.chunks_exact(4 * i.width.max(1) as usize).flat_map(row).collect() }
 }
 
-/// The line a picture ends at, in its pixels: from `top` at its first row to `foot` at its last, and whether what is after it
-/// is kept or what is before it.
-#[derive(Clone, Copy, Debug)]
-pub struct Edge {
-    pub top: f32,
-    pub foot: f32,
-    pub after: bool,
-}
-
-/// A picture up to `edge`, clear past it.
-pub fn edged(mut i: Image, edge: Edge) -> Image {
-    let (width, rows) = (i.width.max(1) as usize, i.height.max(1) as f32);
-    for (y, row) in i.rgba.chunks_exact_mut(4 * width).enumerate() {
-        let at = edge.top + (edge.foot - edge.top) * (y as f32 + 0.5) / rows;
-        for (x, pixel) in row.chunks_exact_mut(4).enumerate() {
-            if (x as f32 + 0.5 >= at) != edge.after {
-                pixel.fill(0);
-            }
-        }
-    }
-    i
-}
-
 /// An emotion window across a plate `width` by `height`, looking right from its left end: all that is in its frame, as high
 /// as the plate, each row's end running on, and from the face's edge clear by degrees. `face`: how wide the face's part
 /// of it is, with what is left of it (what is past it is the box the face brings). None: there is nothing in it.

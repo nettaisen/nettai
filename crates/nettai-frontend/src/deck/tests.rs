@@ -187,13 +187,14 @@ fn the_keys_reach_everything() {
     }
 }
 
-/// The items are in the room, and none that takes a press is over another.
+/// The items are in the room, and none that takes a press is over another, but for the line a party's two switches share.
 fn apart(items: &[Item], room: Room) {
     let presses = |i: &Item| i.target.is_some() || !i.keys.is_empty() || matches!(i.kind, Kind::Switch(_) | Kind::ChargedMove | Kind::BackSpecial | Kind::Menu | Kind::Mic);
     for (n, a) in items.iter().enumerate() {
         assert!(a.at.x >= 0.0 && a.at.y >= 0.0 && a.at.right() <= room.width + 0.1 && a.at.bottom() <= room.height + 0.1, "{a:?} is in {room:?}");
         for b in items[n + 1..].iter().filter(|b| presses(a) && presses(b)) {
-            let over = a.at.x + 0.1 < b.at.right() && b.at.x + 0.1 < a.at.right() && a.at.y + 0.1 < b.at.bottom() && b.at.y + 0.1 < a.at.bottom();
+            let line = 0.1 + if matches!((a.kind, b.kind), (Kind::Switch(_), Kind::Switch(_))) { SEAM } else { 0.0 };
+            let over = a.at.x + line < b.at.right() && b.at.x + line < a.at.right() && a.at.y + line < b.at.bottom() && b.at.y + line < a.at.bottom();
             assert!(!over, "{room:?}: {a:?} is over {b:?}");
         }
     }
@@ -931,7 +932,7 @@ fn a_partys_switches() {
         assert_eq!(switches(&p), 2, "{room:?}");
         apart(&p.deck_items(), room);
         // (A telop's place is the same in every battle, and clear of them.)
-        let places = room.places(0);
+        let places = room.places(0).in_fight(&room).party(&room, true);
         for s in places.switches.into_iter().chain([places.switches_left]) {
             for (k, t) in places.telops.into_iter().enumerate() {
                 // (But upright the player's own has their place while it is up.)

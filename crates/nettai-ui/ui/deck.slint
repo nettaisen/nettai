@@ -146,9 +146,8 @@ export struct DeckItem {
     turns-left: int,
     // The gauge's: it goes from one plate to the other, not in a row of its own.
     joined: bool,
-    // A party's switch's: it is the second on their tile, and how far the line between them leans.
-    second: bool,
-    lean: length,
+    // A party's switch's: its corner is cut, where the other isn't beside it.
+    cornered: bool,
     // The next chip's: an emotion doubles it, and the color of that.
     moody: bool,
     mood-line: color,
@@ -163,8 +162,10 @@ export struct DeckItem {
     dx: length,
     dy: length,
     shows: float,
-    // A plate's on its way to another's place: how large what is on it is (0: it is in its own).
-    scale: float,
+    // A party's switch's: how much of it is its player's plate yet, on the way there or back (0: it is in its own place),
+    // and how high the plate.
+    plated: float,
+    plate: length,
     // The mouse is on it, where a click does something; and it is pressed.
     over: bool,
     down: bool,
@@ -1615,15 +1616,15 @@ component SideTab inherits Rectangle {
 component HpBar inherits Rectangle {
     in property <DeckItem> item;
     in property <bool> theirs;
-    // How far it is from its plate's edge.
+    // How far it is from its plate's edge, and how far its outline may go at its other end.
     in property <length> end;
+    in property <length> inner: 6px;
     // (Edged as the plates are: the face goes on under it. No farther than the plate's edge, which the point of its sharp
     // corner would be past.)
     Rectangle {
-        property <length> inner: 6px;
-        x: root.theirs ? -root.end : -self.inner;
+        x: root.theirs ? -root.end : -root.inner;
         y: -1.5px;
-        width: parent.width + self.inner + root.end;
+        width: parent.width + root.inner + root.end;
         height: parent.height + 3px;
         clip: true;
         FootBand {
@@ -1683,9 +1684,8 @@ export component SwitchesLeft inherits Rectangle {
 component Status inherits Rectangle {
     in property <DeckItem> item;
     property <bool> mine: root.item.kind == DeckKind.me;
-    property <float> scale: root.item.scale > 0 ? root.item.scale : 1;
-    property <bool> small: root.height / root.scale < 50px;
-    property <length> cut: (root.small ? 8px : 10px) * root.scale;
+    property <bool> small: root.height < 50px;
+    property <length> cut: root.small ? 8px : 10px;
     property <color> tone: root.item.tone == 1 ? Theme.good : root.item.tone == 2 ? Theme.bad : Theme.text;
     // (Online, a press on the other player's plate opens the connection's panel; while the link is down, how long is in
     // the HP's place.)
@@ -1693,7 +1693,7 @@ component Status inherits Rectangle {
     property <bool> down: root.linked && Shell.connection-down >= 0;
     // (Over the bar.)
     property <length> upper: root.height * 0.7;
-    property <length> pad: (root.small ? 9px : 11px) * root.scale;
+    property <length> pad: root.small ? 9px : 11px;
     property <bool> counts: root.item.picked > 0;
     // (The window's face, 29 of its pixels by 14.)
     property <length> face-width: (root.height - 2px) * 29 / 14;
@@ -1726,7 +1726,7 @@ component Status inherits Rectangle {
             visible: !root.down;
             value: root.item.value;
             color: root.tone;
-            size: (root.small ? 21px : 26px) * root.scale;
+            size: root.small ? 21px : 26px;
         }
 
         if root.down: Line {
@@ -1748,12 +1748,12 @@ component Status inherits Rectangle {
         // (A trap or the like that is set, as far from the HP on either plate: the player's own by its icon, the other
         // player's as the game has it, unnamed.)
         mark := Rectangle {
-            property <length> gap: (root.small ? 5px : 8px) * root.scale;
+            property <length> gap: root.small ? 5px : 8px;
             // (The room the HP has at its most, so that the mark stays where it is as the HP loses a digit.)
             property <length> room: max(most.preferred-width, hp.width);
             x: root.mine ? parent.width - root.pad - self.room - self.gap - self.width : root.pad + self.room + self.gap;
             y: (root.upper - self.height) / 2 + 1px;
-            width: (root.small ? 16px : 24px) * root.scale;
+            width: root.small ? 16px : 24px;
             height: self.width;
             visible: root.item.on && !root.down;
             // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
@@ -1793,7 +1793,7 @@ component Status inherits Rectangle {
             x: root.mine ? self.beside : self.end;
             y: root.height - 1.5px - self.height;
             width: parent.width - self.beside - self.end;
-            height: (root.small ? 7px : 9px) * root.scale;
+            height: root.small ? 7px : 9px;
             theirs: !root.mine;
             item: root.item;
         }
@@ -2372,135 +2372,145 @@ component MenuPiece inherits Rectangle {
     }
 }
 
-// The shape of one of the two halves of a party's tile, the `second` or the first from its side's end: the line between them
-// leans `lean` in all, and the second has the plates' cut corner.
-component HalfTile inherits Path {
-    in property <bool> theirs;
-    in property <bool> second;
-    in property <length> lean;
-    in property <length> cut;
-    in property <length> thick: 1px;
-    in property <brush> background: transparent;
-    in property <brush> line: transparent;
-    property <float> w: max(1, (self.width - root.thick) / 1px);
-    property <float> h: max(1, (self.height - root.thick) / 1px);
-    property <float> l: self.lean / 1px;
-    property <float> c: self.cut / 1px;
-    pure function across(x: float) -> float {
-        return root.theirs ? root.w - x : x;
-    }
-    fill: root.background;
-    stroke: root.line;
-    stroke-width: root.thick;
-    viewbox-width: root.w;
-    viewbox-height: root.h;
-    MoveTo { x: root.across(root.second ? root.l : 0); y: 0; }
-    LineTo { x: root.across(root.w); y: 0; }
-    LineTo { x: root.across(root.second ? root.w : root.w - root.l / 2); y: root.second ? root.h - root.c : root.h / 2; }
-    LineTo { x: root.across(root.second ? root.w - root.c : root.w - root.l); y: root.h; }
-    LineTo { x: root.across(0); y: root.h; }
-    Close { }
-}
-
-// One of a party battle's switches, a half of the tile the two share under their player's plate, dark as that is (`on`: the
-// other's, the mirror image): the member it names, its key and its HP. Its place is up to the middle of the line between
-// them, which leans over both.
+// One of a party battle's switches, black as its player's plate (`on`: the other's, the mirror image): the member it names,
+// with its HP beside its face and the bar under both, and its key at the corner. The two are one block.
 export component SwitchPiece inherits Rectangle {
     in property <DeckItem> item;
     property <bool> theirs: root.item.on;
-    property <bool> second: root.item.second;
-    property <float> scale: root.item.scale > 0 ? root.item.scale : 1;
-    property <length> cut: 7px * root.scale;
-    property <length> lean: root.item.lean * root.scale;
-    // (How far it goes past its place: the two draw one line between them.)
-    property <length> past: root.lean / 2 + 0.75px;
-    property <length> bar: (root.height / root.scale > 32px ? 6px : 5px) * root.scale;
-    // (The emotion window from its outer end, as high as leaves what is beside its face room, `switch_window`; on a
-    // tile higher than that the bar is under it.)
-    property <length> high: root.item.picture.width > 0 ? min(root.height - 2px, (tile.width - 2px) * root.item.picture.height / root.item.picture.width) : root.height - 2px;
+    // (On its way to its player's plate or from it, all of it is as far from what it is here to what the plate, `Status`, has.)
+    property <float> plated: root.item.plated;
+    property <bool> low: root.item.plate < 50px;
+    pure function part(own: length, plate: length) -> length {
+        return own + (plate - own) * root.plated;
+    }
+    // (The emotion window from its outer end, as high as leaves the rest its room, `switch_window`.)
+    property <length> high: root.item.picture.width > 0 ? (root.width - 2px) * root.item.picture.height / root.item.picture.width : root.height - 10px;
+    // (All of what is under the face.)
+    property <length> own-bar: max(6px, root.height - root.high - 4px);
+    property <length> bar: root.part(root.own-bar, root.low ? 7px : 9px);
+    property <length> cut: root.part(root.item.cornered ? root.own-bar + 1px : 0px, root.low ? 8px : 10px);
     property <length> face-width: root.high * 29 / 14;
-    property <length> under: root.height - 2px - root.high;
-    property <bool> tall: root.under > root.bar;
-    property <length> upper: root.tall ? root.high : root.height - root.bar - 5px * root.scale;
-    property <bool> marked: root.item.over || root.item.held;
+    property <length> upper: root.part(root.high, root.height * 0.7);
+    property <length> pad: root.low ? 9px : 11px;
+    property <bool> marked: root.plated == 0 && (root.item.over || root.item.held);
     opacity: root.item.dim ? 0.45 : 1;
-    tile := Rectangle {
-        x: root.second == root.theirs ? 0px : -root.past;
-        width: root.width + root.past;
-        HalfTile {
-            theirs: root.theirs;
-            second: root.second;
-            lean: root.lean;
-            cut: root.cut;
-            background: Plates.ink;
+    SideCut {
+        theirs: root.theirs;
+        cut: root.cut;
+        background: Plates.ink;
+    }
+
+    Image {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: root.high;
+        source: root.item.picture;
+        image-fit: fill;
+    }
+
+    // (The face goes on under the bar, whose end leans: its last row, down to the foot.)
+    if root.item.picture.width > 0: Image {
+        property <int> across: root.item.picture.width * root.face-width / (root.width - 2px);
+        x: root.theirs ? parent.width - 1px - self.width : 1px;
+        y: 1px + root.high;
+        width: root.face-width;
+        height: root.height - 2px - root.high;
+        source: root.item.picture;
+        source-clip-x: root.theirs ? root.item.picture.width - self.across : 0;
+        source-clip-y: root.item.picture.height - 1;
+        source-clip-width: self.across;
+        source-clip-height: 1;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+
+    hp := Count {
+        property <length> in: root.part(6px, root.pad);
+        x: root.theirs ? self.in : parent.width - self.width - self.in;
+        y: 1px + Theme.numbers-rise * self.size;
+        height: root.upper;
+        value: root.item.value;
+        visible: root.item.most > 0;
+        color: root.item.value <= 0 ? Theme.bad : root.item.tone == 2 ? Theme.bad.mix(Theme.text, root.plated) : Theme.text;
+        size: root.part(root.height < 30px ? 14px : 16px, root.low ? 21px : 26px);
+    }
+
+    // (The plate's trap, as there.)
+    if root.plated > 0 && root.item.element.width > 0: Rectangle {
+        most := Count {
+            visible: false;
+            value: root.item.most;
+            size: hp.size;
         }
 
         Image {
-            x: 1px;
-            y: 1px;
-            width: parent.width - 2px;
-            height: root.high;
-            source: root.item.picture;
-            image-fit: fill;
-        }
-
-        hint := KeyHint {
-            x: root.theirs ? parent.width - self.width - root.face-width - 3px : root.face-width + 3px;
-            visible: Nav.pad ? root.item.pad.icon != PadIcon.none : root.item.key != "";
+            property <length> in: root.pad + max(most.preferred-width, hp.width) + (root.low ? 5px : 8px);
+            x: root.theirs ? self.in : parent.width - self.in - self.width;
             y: (root.upper - self.height) / 2 + 1px;
-            size: 16px * root.scale;
-            key: root.item.key;
-            pad: root.item.pad;
+            width: root.low ? 16px : 24px;
+            height: self.width;
+            source: root.item.element;
+            image-rendering: ImageRendering.pixelated;
+            opacity: root.plated * root.plated;
         }
+    }
 
-        Count {
-            property <length> in: 6px * root.scale + (root.second ? 0px : root.past);
-            x: root.theirs ? self.in : parent.width - self.width - self.in;
-            y: 1px + Theme.numbers-rise * self.size;
-            height: root.upper;
-            value: root.item.value;
-            visible: root.item.most > 0;
-            color: root.item.value > 0 ? Theme.text : Theme.bad;
-            size: (parent.width / root.scale >= 110px || root.item.value < 1000 ? 14px : 11.5px) * root.scale;
-        }
+    HpBar {
+        // (As the plate's, along the edge at its foot and its cut corner, but from under the face.)
+        property <length> from: root.part(1px, root.face-width + 2px);
+        property <length> to: max(1px, root.cut + 1px - root.bar);
+        end: self.to;
+        inner: min(6px, self.from);
+        x: root.theirs ? self.to : self.from;
+        y: root.height - root.bar - 1.5px;
+        width: parent.width - self.from - self.to;
+        height: root.bar;
+        theirs: root.theirs;
+        visible: root.item.most > 0;
+        item: root.item;
+    }
 
-        HpBar {
-            // (Along the tile's own edge at its foot, from the face to its cut corner, or to the line between the halves.)
-            property <length> from: root.tall ? 5px * root.scale + (root.second ? root.lean * (1 - (self.y + self.height) / root.height) : 0px) : root.face-width + 2px;
-            property <length> to: !root.second ? 0.75px + root.lean * self.y / root.height + (root.tall ? 5px * root.scale : 1.1px) : root.tall ? 7px * root.scale : root.cut + 1px - root.bar;
-            end: root.second ? self.to : 3px;
-            x: root.theirs ? self.to : self.from;
-            y: root.tall ? 1px + root.high + (root.under - self.height) / 2 : root.height - root.bar - 1.5px;
-            width: parent.width - self.from - self.to;
-            height: root.bar;
-            theirs: root.theirs;
-            visible: root.item.most > 0;
-            item: root.item;
-        }
+    // (On black: the face is under it.)
+    if hint.visible: Rectangle {
+        x: hint.x;
+        y: hint.y;
+        width: hint.width;
+        height: hint.height;
+        background: Plates.ink;
+        opacity: hint.opacity;
+    }
 
-        // (Lit as it switches, in its player's color.)
-        HalfTile {
-            theirs: root.theirs;
-            second: root.second;
-            lean: root.lean;
-            cut: root.cut;
-            visible: root.item.moves.lit > 0;
-            background: (root.theirs ? Theme.p2 : Theme.p1).with-alpha(0.6);
-            opacity: root.item.moves.lit;
-        }
+    hint := KeyHint {
+        x: root.theirs ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        visible: Nav.pad ? root.item.pad.icon != PadIcon.none : root.item.key != "";
+        size: 14px;
+        opacity: 1 - root.plated;
+        key: root.item.key;
+        pad: root.item.pad;
+    }
 
-        // (Marked, beside the other's line, which is drawn over or under this one.)
-        HalfTile {
-            property <length> beside: root.marked ? 1.5px : 0px;
-            x: root.second == root.theirs ? 0px : self.beside;
-            width: parent.width - self.beside;
-            theirs: root.theirs;
-            second: root.second;
-            lean: root.lean;
-            cut: root.cut;
-            thick: 1.5px;
-            line: root.marked ? Theme.cursor : Plates.ink;
-        }
+    // (Lit as it switches, in its player's color.)
+    SideCut {
+        theirs: root.theirs;
+        cut: root.cut;
+        visible: root.item.moves.lit > 0;
+        background: (root.theirs ? Theme.p2 : Theme.p1).with-alpha(0.6);
+        opacity: root.item.moves.lit;
+    }
+
+    // (Marked, inside the line the two share, which the second is drawn over.)
+    SideCut {
+        property <length> inside: root.marked ? 1.5px : 0px;
+        x: self.inside;
+        y: self.inside;
+        width: parent.width - 2 * self.inside;
+        height: parent.height - 2 * self.inside;
+        theirs: root.theirs;
+        cut: root.cut;
+        thick: 1.5px;
+        line: root.marked ? Theme.cursor : Plates.ink;
     }
 }
 
