@@ -17,9 +17,15 @@
 //!   what the other peer's replay needs to show the sender's custom screen
 //!   as they saw it (their screen layer read the battle one tick more than
 //!   that before their word lands: nettai-replay's `Tick::input_delays`).
+//! - [`Element::Check`]: the digest of a settled state, every so many ticks
+//!   (the host's to say, the same on both peers): the other peer compares it
+//!   with its own ([`crate::peer::Peer::out_of_sync`]).
 //! - [`Element::RoundEnd`] and [`Element::MatchEnd`]: the in-band marks.
-//!   The sender's round is over, and what follows is the next round's
-//!   input; the sender left the match.
+//!   The sender's round is over, the last one too, with the digest of the
+//!   state it ended in, and what follows is the next round's input; the
+//!   match is over for the sender, and nothing follows: played to its end
+//!   if that came right after the last round's, or else the sender left
+//!   ([`crate::peer::Peer::remote_left`]).
 //! - [`Meta`]: the sender's tick advantage (getgud's
 //!   `local_tick_advantage`) as of its newest input, for clock sync.
 //!
@@ -27,14 +33,14 @@
 //! order, as a replay's tick is (nettai-replay):
 //!
 //! ```text
-//! bits 0 and 1 the mark: 0 none (a tick), 1 the round's end, 2 the match's end (no tick: nothing follows)
+//! bits 0 and 1 the mark: 0 none (a tick), 1 a check, 2 the round's end, 3 the match's end (each an element of
+//!              its own, no tick); the digest (u64, little-endian) follows a check and a round's end
 //! bit 2        the tick's word follows (LEB128): it isn't the tick before's
 //! bit 3        the sender's present delay follows (a byte), from this tick on
 //! bits 4 to 7  0
 //! ```
 //!
-//! The marks are a replay's, in the same bits (its 3, a check, is none
-//! here). So a tick like the one before is one byte, 0; one with another word is
+//! The marks are a replay's, in the same bits. So a tick like the one before is one byte, 0; one with another word is
 //! two (only A, B, the directions and SELECT held) to four (a choice). The
 //! tick before is the stream's, which comes whole and in order whatever the
 //! datagrams do: the link keeps its word ([`crate::link`]), 0 before the
@@ -132,23 +138,31 @@ pub enum Element {
         /// lands on).
         delay: Option<u8>,
     },
-    /// The sender's round is over: the elements after it are the next
-    /// round's.
-    RoundEnd,
-    /// The sender left the match.
+    /// The digest of the sender's settled state where a check was due: the
+    /// checks come in the order of their ticks, which both peers know.
+    Check(u64),
+    /// The sender's round is over, in a state of this digest: the elements
+    /// after it are the next round's.
+    RoundEnd(u64),
+    /// The match is over for the sender: nothing follows.
     MatchEnd,
 }
 
 /// The control byte's marks, in its low two bits (a replay's:
 /// `nettai_replay::Mark`).
-const ROUND_END: u8 = 1;
-const MATCH_END: u8 = 2;
+const CHECK: u8 = 1;
+const ROUND_END: u8 = 2;
+const MATCH_END: u8 = 3;
 /// Its other bits: the word follows, the delay follows.
 const WORD: u8 = 1 << 2;
 const DELAY: u8 = 1 << 3;
 
 impl rennet::Codec for Element {
     fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {
+        let mark = |w: &mut W, mark: u8, digest: u64| {
+            w.write_all(&[mark])?;
+            w.write_all(&digest.to_le_bytes())
+        };
         match *self {
             Element::Tick { word, delay } => {
                 let control = if word.is_some() { WORD } else { 0 } | if delay.is_some() { DELAY } else { 0 };
@@ -161,7 +175,8 @@ impl rennet::Codec for Element {
                 }
                 Ok(())
             }
-            Element::RoundEnd => w.write_all(&[ROUND_END]),
+            Element::Check(digest) => mark(w, CHECK, digest),
+            Element::RoundEnd(digest) => mark(w, ROUND_END, digest),
             Element::MatchEnd => w.write_all(&[MATCH_END]),
         }
     }
@@ -172,8 +187,14 @@ impl rennet::Codec for Element {
         if r.read(&mut control)? == 0 {
             return Ok(None);
         }
+        let digest = |r: &mut R| -> io::Result<u64> {
+            let mut digest = [0u8; 8];
+            r.read_exact(&mut digest)?;
+            Ok(u64::from_le_bytes(digest))
+        };
         Ok(Some(match control[0] {
-            ROUND_END => Element::RoundEnd,
+            CHECK => Element::Check(digest(r)?),
+            ROUND_END => Element::RoundEnd(digest(r)?),
             MATCH_END => Element::MatchEnd,
             c if c & !(WORD | DELAY) == 0 => {
                 let word = if c & WORD != 0 {
@@ -250,7 +271,8 @@ mod tests {
 
     /// A tick like the one before is a byte; A, B, the directions and
     /// SELECT two, other buttons, a switch or the microphone three, a choice
-    /// four; the delay a byte more; the marks one.
+    /// four; the delay a byte more; a mark nine, with its digest, but the
+    /// match's end one.
     #[test]
     fn element_bytes() {
         assert_eq!(bytes(Element::Tick { word: None, delay: None }), [0x00]);
@@ -258,8 +280,9 @@ mod tests {
         assert_eq!(bytes(tick(0)), [0x04, 0x00]);
         assert_eq!(bytes(Element::Tick { word: None, delay: Some(4) }), [0x08, 4]);
         assert_eq!(bytes(Element::Tick { word: Some(held(Keys::B)), delay: Some(255) }), [0x0C, 0x02, 255]);
-        assert_eq!(bytes(Element::RoundEnd), [0x01]);
-        assert_eq!(bytes(Element::MatchEnd), [0x02]);
+        assert_eq!(bytes(Element::Check(5)), [0x01, 5, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes(Element::RoundEnd(6)), [0x02, 6, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(bytes(Element::MatchEnd), [0x03]);
         let player = |switch_to, mic, choice| PlayerTick { switch_to, mic, choice, ..PlayerTick::buttons(Keys::empty()) }.word();
         for (word, len) in [
             (held(Keys::DOWN | Keys::LEFT | Keys::B | Keys::SELECT), 2),
@@ -282,25 +305,26 @@ mod tests {
                 roundtrip(Element::Tick { word, delay });
             }
         }
-        roundtrip(Element::RoundEnd);
+        roundtrip(Element::Check(u64::MAX));
+        roundtrip(Element::RoundEnd(1 << 63 | 5));
         roundtrip(Element::MatchEnd);
     }
 
     /// A frame: base, ack, meta and the run, byte for byte.
     #[test]
     fn frame_bytes() {
-        let f = Frame::new(300, 298, Meta { tick_advantage: -2 }, vec![tick(held(Keys::A)), Element::RoundEnd, Element::Tick { word: None, delay: None }]);
+        let f = Frame::new(300, 298, Meta { tick_advantage: -2 }, vec![tick(held(Keys::A)), Element::RoundEnd(7), Element::Tick { word: None, delay: None }]);
         let b = f.to_vec();
         // base 300 (two bytes), ack -2 from it, advantage -2, then the elements.
-        assert_eq!(b, [0xAC, 0x02, 0x03, 0x03, 0x04, 0x01, 0x01, 0x00]);
+        assert_eq!(b, [0xAC, 0x02, 0x03, 0x03, 0x04, 0x01, 0x02, 7, 0, 0, 0, 0, 0, 0, 0, 0x00]);
         assert_eq!(Frame::decode(&mut &b[..]).unwrap(), f);
     }
 
     #[test]
     fn malformed_elements_are_errors() {
-        // A mark or a bit there isn't, a mark with a word, and a word and a
+        // A bit there isn't, a mark with a word, and a digest, a word and a
         // delay cut short.
-        for b in [&[0x03][..], &[0x10], &[0x05, 0x01], &[0x04], &[0x04, 0x80], &[0x08]] {
+        for b in [&[0x10][..], &[0x07, 0x01], &[0x01], &[0x02, 1, 2, 3, 4, 5, 6, 7], &[0x04], &[0x04, 0x80], &[0x08]] {
             assert!(Element::decode(&mut &b[..]).is_err(), "{b:02x?}");
         }
         // A word past its 20 bits.

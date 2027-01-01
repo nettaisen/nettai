@@ -239,6 +239,12 @@ msgstr "连接已断开。对战已结束。"
 msgid "Connection lost"
 msgstr "连接已断开"
 
+msgid "The games went out of sync. The match has ended."
+msgstr "双方的游戏不同步。对战已结束。"
+
+msgid "The games went out of sync"
+msgstr "双方的游戏不同步"
+
 msgid "The match has ended."
 msgstr "对战已结束。"
 

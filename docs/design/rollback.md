@@ -216,8 +216,12 @@ a promoted row's snapshot, and the last of the rows an advance simulated. The ro
 stepped without a save. getgud tells the world the same rows (`World::settled`), and `BattleWorld` passes them to
 its observer (`Observer::confirmed`, per frame, with the state where there is one), after its last simulation of
 each: the last simulation of a frame before it settles is the one on the confirmed inputs (a promoted frame's
-speculation, or the re-simulation that settled it). A peer digests its settled state (`Session::settled_state`)
-for the peers to compare. The simulator digests every settled state getgud returns with a row and compares it
+speculation, or the re-simulation that settled it). In a match each peer sends the other its settled state's digest
+on the set's first tick, every 60th after it and at each round's end (`Peer::check`, `Peer::end_round`,
+`Peer::end_last_round`), and compares the other's with its own in order: both settle the same ticks, so a digest
+needs no tick beside it. The first pair that differs is `Peer::out_of_sync`, and both players' matches stop with
+`StopReason::OutOfSync`; what each recorded up to there is kept. (The last round's end is compared only if the other
+peer's digest is in before this one's set is over: nobody waits for it.) The simulator digests every settled state getgud returns with a row and compares it
 with the other peer's at that tick and with a plain lockstep run of the same inputs, and checks that each row is
 the inputs the players decided for its tick.
 
@@ -503,8 +507,9 @@ which says what an element and the meta are. nettai's (`protocol::Netplay`):
 | Element | What | Wire form (a control byte, then what it announces) |
 |---|---|---|
 | `Tick { word, delay }` | One tick of a player's input: its word (`PlayerTick::word`: the buttons, the switch request, the microphone level, the custom screen choice); and the sender's present delay (its input delay: the ticks between the frame its player's layer read and the tick its word lands on), from this tick on, told on its first tick and on the first decided after it changes (`Peer::decide`, from `PeerConfig::present_delay`). The delay is presentation, for a replay: no part of the input, the prediction or the digest | The control byte's bit 2: the word follows (LEB128, as a replay keeps it), where it isn't the tick before's; bit 3: the delay follows (a byte). A tick like the one before is one byte, 0; one with another word two with only A, B, the directions and SELECT, three with any other button, a switch or the microphone, four with a choice |
-| `RoundEnd` | The sender's round is over: what follows is the next round's | `0x01`: the mark, in the control byte's low two bits, as a replay's |
-| `MatchEnd` | The sender left | `0x02` |
+| `Check(digest)` | The digest of the sender's settled state at a check: the set's first tick and every 60th after it, as a recording keeps | `0x01`, the mark in the control byte's low two bits (a replay's marks, with the same numbers), then the digest (8 bytes) |
+| `RoundEnd(digest)` | The sender's round is over, the last one too, in a settled state of this digest: what follows is the next round's | `0x02`, then the digest |
+| `MatchEnd` | The match is over for the sender, and nothing follows: played to its end if it comes right after the last round's `RoundEnd`, or else they left. After a round's end the other peer tells which by its own, once it settles (`Peer::remote_left`): another round was due, or none | `0x03` |
 
 The **meta** is the sender's tick advantage as of its newest input (getgud's `local_tick_advantage`, a signed
 LEB128: one byte), which the receiver hands getgud with each input it delivers (rennet keeps the freshest, so a
@@ -725,8 +730,8 @@ first field of its lobby messages and refusals, and nothing after that field is 
    test `the_player_back_in_the_lobby_first_leaves_the_other_its_last_frames` loses everything else the first
    peer had sent. With the frame not said again, tried by hand in that test, the other's player waited ten
    seconds and gave the connection up.) A `NetPlayer` whose set is over doesn't give the other up for silence, and one dropped then, on a lobby's
-   channel, says nothing of leaving (`Channel::outlives_match`); one dropped before its set is over says it
-   leaves the match (`MatchEnd`, §4.6), and the other's player stops with `StopReason::OpponentLeft`, the link
+   channel, ends the match (`MatchEnd`, §4.6) after its last round's end, which the other doesn't take for leaving
+   (`Channel::outlives_match`); one dropped before its set is over ends it there, and the other's player stops with `StopReason::OpponentLeft`, the link
    and the lobby still there for both.
 
 **Two builds of the program** must not get as far as a tick. Three things keep them from it, each ending both

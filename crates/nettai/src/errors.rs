@@ -50,6 +50,8 @@ pub enum UserError {
     PortInUse,
     /// The link dropped for good.
     ConnectionLost,
+    /// The two players' games no longer play the same battle.
+    OutOfSync,
     /// A replay is from another version.
     ReplayVersion,
     /// A file isn't a replay.
@@ -112,6 +114,7 @@ impl UserError {
             UserError::BadAddress => (ErrorKind::BadAddress, ""),
             UserError::PortInUse => (ErrorKind::PortInUse, ""),
             UserError::ConnectionLost => (ErrorKind::ConnectionLost, ""),
+            UserError::OutOfSync => (ErrorKind::OutOfSync, ""),
             UserError::ReplayVersion => (ErrorKind::ReplayVersion, ""),
             UserError::NotAReplay => (ErrorKind::NotAReplay, ""),
             UserError::ReplayDamaged => (ErrorKind::ReplayDamaged, ""),
@@ -225,6 +228,7 @@ impl UserError {
             StopReason::Finished => None,
             StopReason::OpponentLeft => Some(UserError::OpponentLeft),
             StopReason::ConnectionLost => Some(UserError::ConnectionLost),
+            StopReason::OutOfSync => Some(UserError::OutOfSync),
             StopReason::Internal => Some(UserError::Other),
         }
     }

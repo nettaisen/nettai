@@ -24,9 +24,9 @@
 //! flags  := bit 0: the side that recorded, bit 1: open setups; the others are 0
 //! match  := length (u32), the match in nettai-match's binary
 //! record := control (a byte), then what its bits announce, in their order:
-//!           bits 0 and 1: the tick's mark: 0 none, 1 a round ended, 2 the set ended (a round did
-//!           too; nothing comes after), 3 a check; the battle's digest after the tick (u64)
-//!           follows each but none;
+//!           bits 0 and 1: the mark: 0 none, 1 a check, 2 a round ended, the set's last one too: the
+//!           battle's digest after the tick (u64) follows both; 3 the match ended: a record of its
+//!           own after the last round's end, no tick and nothing with it, and nothing comes after;
 //!           bit 2: side 0's input (LEB128) follows, bit 3: side 1's,
 //!           bit 4: side 0's input delay (a byte) follows, bit 5: side 1's;
 //!           bits 6 and 7 are 0
@@ -259,14 +259,14 @@ impl Mark {
     }
 
     /// Its number in a record's control byte: netplay's marks
-    /// (`nettai_netplay::protocol`) have the same ones in the same bits,
-    /// but for the check, which only a recording has.
+    /// (`nettai_netplay::protocol`) have the same ones in the same bits. The
+    /// set's last round ends as any other; the record after it says that the
+    /// match did ([`MATCH_ENDED`]).
     fn code(self) -> u8 {
         match self {
             Mark::None => 0,
-            Mark::RoundEnded(_) => 1,
-            Mark::SetEnded(_) => 2,
-            Mark::Check(_) => 3,
+            Mark::Check(_) => 1,
+            Mark::RoundEnded(_) | Mark::SetEnded(_) => 2,
         }
     }
 }
@@ -297,6 +297,8 @@ pub struct Replay {
 
 /// The mark's number ([`Mark::code`]): the low two bits.
 const MARK: u8 = 3;
+/// The record that the match ended: the mark alone.
+const MATCH_ENDED: u8 = 3;
 const INPUT_0: u8 = 1 << 2;
 const INPUT_1: u8 = 1 << 3;
 const INPUT_DELAY_0: u8 = 1 << 4;
@@ -367,6 +369,9 @@ impl<W: Write> Writer<W> {
         }
         let mut record = vec![control];
         record.extend_from_slice(&rest);
+        if t.mark.set_ended() {
+            record.push(MATCH_ENDED);
+        }
         self.out.write_all(&record)?;
         self.out.flush()?;
         self.inputs = t.inputs;
@@ -535,7 +540,17 @@ impl Replay {
             }
             let n = ticks.len();
             let control = b.u8()?;
-            if control & !KNOWN != 0 {
+            if control == MATCH_ENDED
+                && let Some(Tick { mark, .. }) = ticks.last_mut()
+                && let Mark::RoundEnded(d) = *mark
+            {
+                *mark = Mark::SetEnded(d);
+                if !b.rest.is_empty() {
+                    return Err(format!("{} bytes after the set's end", b.rest.len()));
+                }
+                break End::Set;
+            }
+            if control & !KNOWN != 0 || control & MARK == MATCH_ENDED {
                 return Err(format!("tick {n}: its record's bits {control:#04x} are none a writer writes"));
             }
             let record = |b: &mut Bytes| -> Result<Option<Tick>, String> {
@@ -543,7 +558,7 @@ impl Replay {
                 let code = control & MARK;
                 if code != 0 {
                     let Ok(d) = b.u64() else { return Ok(None) };
-                    t.mark = [Mark::RoundEnded, Mark::SetEnded, Mark::Check][code as usize - 1](d);
+                    t.mark = [Mark::Check, Mark::RoundEnded][code as usize - 1](d);
                 }
                 for side in 0..2 {
                     if control & [INPUT_0, INPUT_1][side] != 0 {
@@ -563,12 +578,6 @@ impl Replay {
             inputs = t.inputs;
             input_delays = t.input_delays;
             ticks.push(t);
-            if t.mark.set_ended() {
-                if !b.rest.is_empty() {
-                    return Err(format!("{} bytes after the set's end", b.rest.len()));
-                }
-                break End::Set;
-            }
         };
         Ok(Replay { head, match_bytes, info, ticks, end })
     }

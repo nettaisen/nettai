@@ -239,6 +239,12 @@ msgstr "接続が切れました。対戦は終了しました。"
 msgid "Connection lost"
 msgstr "接続が切れました"
 
+msgid "The games went out of sync. The match has ended."
+msgstr "ゲームの同期がずれました。対戦は終了しました。"
+
+msgid "The games went out of sync"
+msgstr "ゲームの同期がずれました"
+
 msgid "The match has ended."
 msgstr "対戦は終了しました。"
 

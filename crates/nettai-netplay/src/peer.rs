@@ -162,7 +162,8 @@ pub struct Peer<G: Game<Input = u32>, O: Observer<G> = ()> {
     /// The other player's inputs for the round after this peer's, until it
     /// starts.
     early: VecDeque<(u32, i16)>,
-    remote_left: bool,
+    /// The match is over for the other player: nothing more comes of them.
+    remote_ended: bool,
     /// The input decided for the next advance.
     decided: Option<u32>,
     delivered: Vec<Delivery>,
@@ -175,6 +176,12 @@ pub struct Peer<G: Game<Input = u32>, O: Observer<G> = ()> {
     local_delays: Vec<DelayMark>,
     remote_delays: Vec<DelayMark>,
     announced: Option<u8>,
+    /// The digests of settled states (checks' and rounds' ends') that the
+    /// other peer's are still to be compared with, by peer, in order: one
+    /// of the two is empty.
+    local_digests: VecDeque<u64>,
+    remote_digests: VecDeque<u64>,
+    out_of_sync: bool,
 }
 
 impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
@@ -189,7 +196,7 @@ impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
             round: 0,
             remote_round: 0,
             early: VecDeque::new(),
-            remote_left: false,
+            remote_ended: false,
             decided: None,
             delivered: Vec::new(),
             stats: PeerStats::default(),
@@ -198,6 +205,9 @@ impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
             local_delays: Vec::new(),
             remote_delays: Vec::new(),
             announced: None,
+            local_digests: VecDeque::new(),
+            remote_digests: VecDeque::new(),
+            out_of_sync: false,
         }
     }
 
@@ -235,9 +245,37 @@ impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
         self.remote_round
     }
 
-    /// The other player left the match.
+    /// The other player left the match: it is over for them, and not by its
+    /// last round's end. (If a round's end was the last that came of them,
+    /// this peer's own tells, once it settles: the match's last, and they
+    /// left only if this peer's is over too; or another round was due.)
     pub fn remote_left(&self) -> bool {
-        self.remote_left
+        self.remote_ended && (self.remote_ticks > 0 || self.round >= self.remote_round)
+    }
+
+    /// The two peers settled the same tick in different states: they don't
+    /// play the same battle any more (told by the first digest that
+    /// differs, [`Peer::check`]'s or a round's end's).
+    pub fn out_of_sync(&self) -> bool {
+        self.out_of_sync
+    }
+
+    /// The digest of this peer's settled state, where a check is due: sent
+    /// to the other peer, and compared with the other's of the same check.
+    /// Both peers check the same ticks, in order.
+    pub fn check(&mut self, digest: u64) {
+        self.link.push_check(digest);
+        self.local_digests.push_back(digest);
+        self.compare_digests();
+    }
+
+    /// Compare the digests both peers have.
+    fn compare_digests(&mut self) {
+        while let (Some(local), Some(remote)) = (self.local_digests.front(), self.remote_digests.front()) {
+            self.out_of_sync |= local != remote;
+            self.local_digests.pop_front();
+            self.remote_digests.pop_front();
+        }
     }
 
     /// This player's present delay as of their `tick`th input (from 0) of
@@ -288,17 +326,23 @@ impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
                     // (Behind: their input past the end of a round this
                     // peer has finished.)
                 }
-                Delivery::RoundEnd => {
+                Delivery::Check(digest) => self.remote_digests.push_back(digest),
+                Delivery::RoundEnd(digest) => {
+                    self.remote_digests.push_back(digest);
                     self.remote_round += 1;
                     self.remote_ticks = 0;
                     if self.remote_round > self.round + 1 && result.is_ok() {
                         result = Err(LinkError::Malformed(protocol::invalid("the other player ended a round this one hasn't started")));
                     }
                 }
-                Delivery::MatchEnd => self.remote_left = true,
+                Delivery::MatchEnd => self.remote_ended = true,
             }
         }
         self.delivered = delivered;
+        self.compare_digests();
+        if self.remote_digests.len() > self.config.horizon as usize && result.is_ok() {
+            result = Err(LinkError::Malformed(protocol::invalid("the other player's checks ran more than the rollback horizon ahead")));
+        }
         if self.session.remote_queue_length(0) + self.early.len() > self.config.horizon as usize && result.is_ok() {
             result = Err(LinkError::Malformed(protocol::invalid("the other player's inputs ran more than the rollback horizon ahead")));
         }
@@ -406,14 +450,23 @@ impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
         self.session.set_present_delay(ticks);
     }
 
-    /// This peer's round is over (its settled state is): mark the stream and
-    /// play the next round on `next`, a world at its start. (An observer
+    /// This peer's last round is over (its settled state is, with this
+    /// digest), and the set with it: the stream is marked as at any round's
+    /// end, and [`Peer::leave`] ends it.
+    pub fn end_last_round(&mut self, digest: u64) {
+        self.link.push_round_end(digest);
+        self.local_digests.push_back(digest);
+        self.compare_digests();
+        self.round += 1;
+    }
+
+    /// This peer's round is over (its settled state is, with this digest):
+    /// mark the stream and play the next round on `next`, a world at its start. (An observer
     /// that goes on from round to round, the sound, the host takes from this
     /// round's world first: `session_mut().world_mut().observer_mut()`.)
-    pub fn end_round(&mut self, next: BattleWorld<G, O>) {
+    pub fn end_round(&mut self, digest: u64, next: BattleWorld<G, O>) {
         assert!(self.decided.is_none(), "a round ends between frames");
-        self.link.push_round_end();
-        self.round += 1;
+        self.end_last_round(digest);
         self.local_ticks = 0;
         self.session = next.session(self.config.present_delay);
         self.drift = 0;
@@ -425,7 +478,8 @@ impl<G: Game<Input = u32>, O: Observer<G>> Peer<G, O> {
         }
     }
 
-    /// This player leaves: the next datagram tells the other peer.
+    /// The match is over for this player, who leaves it, its set over or
+    /// not: the next datagram tells the other peer.
     pub fn leave(&mut self) {
         self.link.push_match_end();
     }
@@ -466,6 +520,54 @@ mod tests {
         };
         assert!(matches!(result, Err(LinkError::Malformed(_))), "{result:?}");
         assert!(sent <= 2 * protocol::HORIZON as u64 + 100, "{sent}");
+    }
+
+    /// The match's end right after a round's: whether the other player left
+    /// is this peer's to say once it settles the round, by whether another
+    /// was due. Anywhere else, they left.
+    #[test]
+    fn a_match_end_after_a_rounds_end_waits_for_this_peers() {
+        // A peer whose other side played three ticks, and then `more`.
+        let peer = |more: fn(&mut InputLink)| {
+            let mut peer = Peer::new(BattleWorld::new(standin(), 0), PeerConfig::new(0, 8));
+            let mut other = InputLink::new(protocol::HORIZON);
+            for _ in 0..3 {
+                other.push(0, None, 0);
+            }
+            more(&mut other);
+            peer.receive(&other.datagram(0), 0).unwrap();
+            peer
+        };
+        assert!(peer(|o| o.push_match_end()).remote_left(), "amid a round");
+        let ended = |o: &mut InputLink| {
+            o.push_round_end(7);
+            o.push_match_end();
+        };
+        let mut next = peer(ended);
+        assert!(!next.remote_left(), "the round isn't settled here");
+        next.end_round(7, BattleWorld::new(standin(), 0));
+        assert!(next.remote_left() && !next.out_of_sync(), "another round was due");
+        let next = peer(|o| {
+            o.push_round_end(7);
+            o.push(0, None, 0);
+            o.push_match_end();
+        });
+        assert!(next.remote_left(), "amid the next round");
+    }
+
+    /// The digests of both peers' checks and rounds' ends are compared in
+    /// order, whichever comes first.
+    #[test]
+    fn digests_that_differ_are_out_of_sync() {
+        let mut peer = Peer::new(BattleWorld::new(standin(), 0), PeerConfig::new(0, 8));
+        let mut other = InputLink::new(protocol::HORIZON);
+        peer.check(1);
+        other.push_check(1);
+        other.push_check(2);
+        peer.receive(&other.datagram(0), 0).unwrap();
+        assert!(!peer.out_of_sync());
+        peer.check(3);
+        assert!(peer.out_of_sync());
     }
 
     /// Each peer tells the other its present delay with its first tick and

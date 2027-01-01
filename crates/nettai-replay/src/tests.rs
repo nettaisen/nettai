@@ -164,7 +164,11 @@ fn a_file_that_doesnt_read_is_refused_as_what_it_is() {
     assert!(Replay::read(&patched).is_ok());
     let mut bits = bytes.clone();
     bits[start] |= 0x80;
-    assert_eq!(Replay::read(&bits).unwrap_err(), ReadError::Damaged("tick 0: its record's bits 0xaf are none a writer writes".into()));
+    assert_eq!(Replay::read(&bits).unwrap_err(), ReadError::Damaged("tick 0: its record's bits 0xad are none a writer writes".into()));
+    // (The match's end with no round's before it.)
+    let mut early = written(&[]);
+    early.push(3);
+    assert_eq!(refused(&early), "tick 0: its record's bits 0x03 are none a writer writes");
     let mut more = bytes.clone();
     more.push(0);
     assert_eq!(refused(&more), "1 bytes after the set's end");
@@ -180,14 +184,15 @@ fn a_writer_refuses_a_tick_after_the_set() {
 }
 
 /// Each mark is its number in the control byte's low two bits, with the
-/// digest after all but none.
+/// digest after all but none; the set's end is its last round's and a byte
+/// for the match's.
 #[test]
 fn marks_read_back() {
     let ticks = [Mark::None, Mark::Check(5), Mark::RoundEnded(6), Mark::SetEnded(7)].map(|mark| Tick { mark, ..Tick::default() });
     let bytes = written(&ticks);
     let start = written(&[]).len();
-    assert_eq!([0, 1, 10, 19].map(|at| bytes[start + at]), [0x00, 0x03, 0x01, 0x02]);
-    assert_eq!((bytes[start + 2], bytes[start + 11], bytes[start + 20], bytes.len()), (5, 6, 7, start + 28));
+    assert_eq!([0, 1, 10, 19, 28].map(|at| bytes[start + at]), [0x00, 0x01, 0x02, 0x02, 0x03]);
+    assert_eq!((bytes[start + 2], bytes[start + 11], bytes[start + 20], bytes.len()), (5, 6, 7, start + 29));
     assert_eq!(Replay::read(&bytes).unwrap().ticks, ticks);
     assert_eq!(ticks.map(|t| t.mark.digest()), [None, Some(5), Some(6), Some(7)]);
     assert_eq!(ticks.map(|t| t.mark.round_ended()), [false, false, true, true]);

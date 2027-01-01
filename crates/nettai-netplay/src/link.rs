@@ -26,9 +26,11 @@ pub enum Delivery {
     /// with it (from this tick on: presentation, for a replay) and their
     /// tick advantage (the freshest the link has seen).
     Input { input: u32, delay: Option<u8>, tick_advantage: i16 },
+    /// The digest of their settled state at their next check.
+    Check(u64),
     /// Their round is over: their inputs after this are the next round's.
-    RoundEnd,
-    /// They left the match.
+    RoundEnd(u64),
+    /// The match is over for them: nothing follows.
     MatchEnd,
 }
 
@@ -153,12 +155,17 @@ impl InputLink {
         self.out.push_with_meta(Element::Tick { word, delay }, Meta { tick_advantage });
     }
 
-    /// This player's round is over.
-    pub fn push_round_end(&mut self) {
-        self.out.push(Element::RoundEnd);
+    /// The digest of this peer's settled state, at a check.
+    pub fn push_check(&mut self, digest: u64) {
+        self.out.push(Element::Check(digest));
     }
 
-    /// This player leaves the match.
+    /// This player's round is over, in a state of this digest.
+    pub fn push_round_end(&mut self, digest: u64) {
+        self.out.push(Element::RoundEnd(digest));
+    }
+
+    /// The match is over for this player: nothing follows.
     pub fn push_match_end(&mut self) {
         self.out.push(Element::MatchEnd);
     }
@@ -218,7 +225,8 @@ impl InputLink {
                     self.delivered = word.unwrap_or(self.delivered);
                     delivered.push(Delivery::Input { input: self.delivered, delay, tick_advantage: window.meta.tick_advantage });
                 }
-                Element::RoundEnd => delivered.push(Delivery::RoundEnd),
+                Element::Check(digest) => delivered.push(Delivery::Check(digest)),
+                Element::RoundEnd(digest) => delivered.push(Delivery::RoundEnd(digest)),
                 Element::MatchEnd => delivered.push(Delivery::MatchEnd),
             }
         }
@@ -287,7 +295,7 @@ mod tests {
         let mut delivered = Vec::new();
         for (i, &word) in words.iter().enumerate() {
             if i == 6 {
-                a.push_round_end();
+                a.push_round_end(9);
             }
             a.push(word, (i == 2).then_some(3), 0);
             // (Every third datagram arrives, and none is answered.)
@@ -297,7 +305,7 @@ mod tests {
             }
         }
         let mut want: Vec<Delivery> = words.iter().enumerate().map(|(i, &input)| Delivery::Input { input, delay: (i == 2).then_some(3), tick_advantage: 0 }).collect();
-        want.insert(6, Delivery::RoundEnd);
+        want.insert(6, Delivery::RoundEnd(9));
         assert_eq!(delivered, want);
     }
 }

@@ -380,6 +380,7 @@ export enum ErrorKind {
     bad-address,
     port-in-use,
     connection-lost,
+    out-of-sync,
     replay-version,
     not-a-replay,
     replay-damaged,
@@ -536,6 +537,9 @@ export global Errors {
         if kind == ErrorKind.connection-lost {
             return @tr("Connection lost. The match has ended.");
         }
+        if kind == ErrorKind.out-of-sync {
+            return @tr("The games went out of sync. The match has ended.");
+        }
         if kind == ErrorKind.replay-version {
             return @tr("This replay is from a different version and can't be played.");
         }
@@ -652,6 +656,9 @@ export global Errors {
         if kind == ErrorKind.connection-lost {
             return @tr("Connection lost");
         }
+        if kind == ErrorKind.out-of-sync {
+            return @tr("The games went out of sync");
+        }
         if kind == ErrorKind.replay-version {
             return @tr("Different version");
         }
@@ -749,6 +756,9 @@ export global Errors {
             return "";
         }
         if kind == ErrorKind.connection-lost {
+            return @tr("The match has ended.");
+        }
+        if kind == ErrorKind.out-of-sync {
             return @tr("The match has ended.");
         }
         if kind == ErrorKind.replay-version {

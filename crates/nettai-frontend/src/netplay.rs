@@ -132,11 +132,10 @@ pub trait Channel {
     /// Whether the two players stay together once this match's set is over,
     /// on what the channel goes over: a lobby's channel
     /// (`crate::lobby::MatchChannel`), whose lobby goes on for another match
-    /// (`Lobby::reopen`). A player dropped once its set is over then says
-    /// nothing of leaving: it sends its last frame once more and is gone,
-    /// and a player who does leave says so in the lobby. False (the
-    /// default): the channel is this match's alone, and a player dropped
-    /// tells the other it leaves, its set over or not.
+    /// (`Lobby::reopen`). The match's end from the other player, once the
+    /// set is over, is then no leaving: a player who does leave says so in
+    /// the lobby. False (the default): the channel is this match's alone,
+    /// and a player done with the match has left.
     fn outlives_match(&self) -> bool {
         false
     }
@@ -191,9 +190,18 @@ struct Watch {
     /// The first frame simulated so far whose state has the round over,
     /// and that state.
     end: Option<(u32, Battle)>,
-    /// The round's end, settled: its frame and its battle, for the set to
-    /// go on from. Frames that settle after it are none of the set's.
-    settled_end: Option<(u32, Battle)>,
+    /// The round's end, settled: its frame, its battle, for the set to go on
+    /// from, and the battle's digest. Frames that settle after it are none of the set's.
+    settled_end: Option<(u32, Battle, u64)>,
+    /// The set's ticks before this round's (a digest's cadence counts
+    /// the set's).
+    before: u64,
+    /// The digests of frames the latest simulation of which took one, by
+    /// frame (a frame due one, and the round's end).
+    digests: std::collections::BTreeMap<u32, u64>,
+    /// The settled ones due since the player last took them, for the other
+    /// peer to compare (not the round's end's).
+    checks: Vec<u64>,
     /// The ticks that settle, for a recording.
     record: Option<Record>,
     /// The frames simulated so far, counted once each (a rollback
@@ -207,13 +215,8 @@ struct Watch {
 }
 
 /// What a recording takes of a round's settled ticks.
+#[derive(Default)]
 struct Record {
-    /// The set's ticks before this round's (a digest's cadence counts
-    /// the set's).
-    before: u64,
-    /// The digests of frames the latest simulation of which took one, by
-    /// frame (a frame due one, and the round's end).
-    digests: std::collections::BTreeMap<u32, u64>,
     /// The ticks settled since the player last took them, and each one's
     /// frame in the round (its sides' input delays are the peer's to say).
     settled: Vec<nettai_replay::Tick>,
@@ -225,16 +228,19 @@ struct Record {
 const CUE_TOLERANCE: u32 = 3;
 
 impl Watch {
-    /// A round's, for the player of `viewer`'s side; recording it after
-    /// the set's ticks `before` (none: not recording).
-    fn new(viewer: u8, before: Option<u64>) -> Watch {
+    /// A round's, after the set's ticks `before`, for the player of
+    /// `viewer`'s side, recording it or not.
+    fn new(viewer: u8, before: u64, recording: bool) -> Watch {
         Watch {
             viewer,
             tracker: CueTracker::new(CUE_TOLERANCE),
             actions: Vec::new(),
             end: None,
             settled_end: None,
-            record: before.map(|before| Record { before, digests: Default::default(), settled: Vec::new(), frames: Vec::new() }),
+            before,
+            digests: Default::default(),
+            checks: Vec::new(),
+            record: recording.then(Record::default),
             seen: 0,
             pause_asked: false,
         }
@@ -261,10 +267,8 @@ impl Observer<StandInBattle> for Watch {
         if ends {
             self.end = Some((frame, battle.clone()));
         }
-        if let Some(r) = &mut self.record
-            && (ends || crate::replay::digest_due(r.before + frame as u64))
-        {
-            r.digests.insert(frame, battle.digest());
+        if ends || crate::replay::digest_due(self.before + frame as u64) {
+            self.digests.insert(frame, battle.digest());
         }
     }
 
@@ -274,9 +278,10 @@ impl Observer<StandInBattle> for Watch {
             return;
         }
         let ended = self.end.as_ref().is_some_and(|(f, _)| *f == frame);
+        let due = ended || crate::replay::digest_due(self.before + frame as u64);
+        let digest = self.digests.remove(&frame).filter(|_| due);
         if let Some(r) = &mut self.record {
-            let due = ended || crate::replay::digest_due(r.before + frame as u64);
-            let mark = match r.digests.remove(&frame).filter(|_| due) {
+            let mark = match digest {
                 Some(d) if ended => nettai_replay::Mark::RoundEnded(d),
                 Some(d) => nettai_replay::Mark::Check(d),
                 None => nettai_replay::Mark::None,
@@ -285,7 +290,10 @@ impl Observer<StandInBattle> for Watch {
             r.frames.push(frame);
         }
         if ended {
-            self.settled_end = self.end.take();
+            let (frame, battle) = self.end.take().expect("the round's end");
+            self.settled_end = Some((frame, battle, digest.expect("the round's end took a digest")));
+        } else {
+            self.checks.extend(digest);
         }
     }
 }
@@ -332,9 +340,10 @@ pub struct NetPlayer<C: Channel> {
     start: Instant,
     /// The set's result for this player, once it is over.
     over: Option<BattleResult>,
-    /// Recording: the set's ticks before this round's, and the settled
-    /// ticks the session hasn't taken.
-    recording: Option<(u64, Vec<nettai_replay::Tick>)>,
+    /// The set's ticks before this round's.
+    before: u64,
+    /// Recording: the settled ticks the session hasn't taken.
+    recording: Option<Vec<nettai_replay::Tick>>,
     /// Clock sync's skew and the lead, as the last frame read them before
     /// it decided (`NetStatus::skew`, `NetStatus::lead`).
     skew: i32,
@@ -352,7 +361,7 @@ impl<C: Channel> NetPlayer<C> {
     pub fn new(channel: C, side: usize, set: Set, options: NetOptions) -> NetPlayer<C> {
         let options = NetOptions { input_delay: input_delay(options.input_delay), ..options };
         let config = PeerConfig::new(options.input_delay, options.max_lead);
-        let world = BattleWorld::with_observer(StandInBattle::new(set.start()), side, Watch::new(side as u8, None));
+        let world = BattleWorld::with_observer(StandInBattle::new(set.start()), side, Watch::new(side as u8, 0, false));
         let start = Instant::now();
         NetPlayer {
             channel,
@@ -366,6 +375,7 @@ impl<C: Channel> NetPlayer<C> {
             options,
             start,
             over: None,
+            before: 0,
             recording: None,
             skew: 0,
             lead: 0,
@@ -445,7 +455,14 @@ impl<C: Channel> NetPlayer<C> {
                 Err(e) => return Err(lost(e)),
             }
         }
-        if self.peer.remote_left() {
+        // (Before the other's leaving: a peer that finds them apart first
+        // stops and leaves, and its digest comes with that.)
+        if self.peer.out_of_sync() {
+            return Err(Stop::new(StopReason::OutOfSync, format!("the two games went out of sync before {}", self.position())));
+        }
+        // (Not once the set is over between players who stay together: the
+        // other is done with the match, and nobody has left.)
+        if self.peer.remote_left() && !(self.over.is_some() && self.channel.outlives_match()) {
             let detail = match self.over {
                 Some(r) => format!("the match is over ({}); the other player left", result_text(r)),
                 None => "the other player left the match".into(),
@@ -511,7 +528,7 @@ impl<C: Channel> NetPlayer<C> {
                 frames.iter().map(|&f| (self.peer.local_delay(round, f), self.peer.remote_delay(round, f))).collect()
             };
             let watch = self.peer.session_mut().world_mut().observer_mut();
-            if let (Some(r), Some((_, recorded))) = (&mut watch.record, &mut self.recording) {
+            if let (Some(r), Some(recorded)) = (&mut watch.record, &mut self.recording) {
                 // (Each side's input delay, for the replay to run its layer again, of the peer's present delay
                 // and the other's as told: one more, as the layer's input reads it.)
                 for (t, (local, remote)) in r.settled.iter_mut().zip(delays) {
@@ -522,12 +539,16 @@ impl<C: Channel> NetPlayer<C> {
                 recorded.append(&mut r.settled);
             }
             let ended = watch.settled_end.take();
-            if let Some((frame, ended)) = ended {
+            for digest in std::mem::take(&mut watch.checks) {
+                self.peer.check(digest);
+            }
+            if let Some((frame, ended, digest)) = ended {
                 let after = self.set.after(&ended, side).expect("the round is over");
-                let last = self.recording.as_mut().and_then(|(_, r)| r.last_mut());
+                let last = self.recording.as_mut().and_then(|r| r.last_mut());
                 match after {
                     After::Over(result) => {
                         self.over = Some(result);
+                        self.peer.end_last_round(digest);
                         if let Some(t) = last
                             && let nettai_replay::Mark::RoundEnded(d) = t.mark
                         {
@@ -536,14 +557,11 @@ impl<C: Channel> NetPlayer<C> {
                     }
                     After::Round(battle) => {
                         self.take_sound(&mut ran.sound);
-                        // A new round, a new tracker; a recording's ticks
+                        // A new round, a new tracker; the set's ticks
                         // counted on.
-                        let before = self.recording.as_mut().map(|(before, _)| {
-                            *before += frame as u64 + 1;
-                            *before
-                        });
-                        let world = BattleWorld::with_observer(StandInBattle::new((*battle).clone()), self.side, Watch::new(side, before));
-                        self.peer.end_round(world);
+                        self.before += frame as u64 + 1;
+                        let world = BattleWorld::with_observer(StandInBattle::new((*battle).clone()), self.side, Watch::new(side, self.before, self.recording.is_some()));
+                        self.peer.end_round(digest, world);
                         self.heard = 0;
                         self.show(&battle, shown);
                         self.layer = None;
@@ -602,13 +620,13 @@ impl<C: Channel> Driver for NetPlayer<C> {
         if self.peer.round() > 0 || self.peer.session().local_frontier() > 0 {
             return false;
         }
-        self.recording = Some((0, Vec::new()));
-        self.peer.session_mut().world_mut().observer_mut().record = Some(Record { before: 0, digests: Default::default(), settled: Vec::new(), frames: Vec::new() });
+        self.recording = Some(Vec::new());
+        self.peer.session_mut().world_mut().observer_mut().record = Some(Record::default());
         true
     }
 
     fn take_recorded(&mut self, out: &mut Vec<nettai_replay::Tick>) {
-        if let Some((_, recorded)) = &mut self.recording {
+        if let Some(recorded) = &mut self.recording {
             out.append(recorded);
         }
     }
@@ -658,19 +676,12 @@ impl<C: Channel> Driver for NetPlayer<C> {
 }
 
 impl<C: Channel> Drop for NetPlayer<C> {
-    /// Tell the other player this one leaves (a few times: datagrams get
-    /// lost; if all are, the other side's timeout ends its match). Not
-    /// once the set is over on a channel whose players stay together
-    /// ([`Channel::outlives_match`]): the player sends its last frame once
-    /// more (the inputs the other hasn't acknowledged, which the other may
-    /// need to end the set too), and nobody has left.
+    /// Tell the other player the match is over for this one (a few times:
+    /// datagrams get lost; if all are, the other side's timeout ends its
+    /// match), with the inputs the other hasn't acknowledged, which it may
+    /// need to end the set too.
     fn drop(&mut self) {
         let now = self.now();
-        if self.over.is_some() && self.channel.outlives_match() {
-            let datagram = self.peer.datagram(now);
-            let _ = self.channel.send(&datagram);
-            return;
-        }
         self.peer.leave();
         for _ in 0..3 {
             let datagram = self.peer.datagram(now);
@@ -1653,6 +1664,39 @@ mod tests {
     #[test]
     fn two_players_over_a_channel() {
         pair(900, |_| triple("exe6"), |content, s| side(content, 11 + 11 * s as u32));
+    }
+
+    /// Two players whose battles aren't the same one (here from the start:
+    /// side 1's set is made of another side 0): both stop for it, whichever
+    /// finds it first, neither told the other left.
+    #[test]
+    fn players_out_of_sync_both_stop_for_it() {
+        let content = exe6_test_content();
+        let sides = |seed: u32| [side(&content, seed), side(&content, 22)];
+        let (mut shuttle, hands) = Shuttle::new();
+        let [a, _] = agreed(&content, &triple("exe6"), sides(11));
+        let [_, b] = agreed(&content, &triple("exe6"), sides(12));
+        let mut sets = [a.set, b.set].into_iter().enumerate();
+        let mut players = hands.map(|hand| {
+            let (side, set) = sets.next().unwrap();
+            let mut player = NetPlayer::new(hand, side, set, no_delay());
+            let shown = player.start();
+            Some((player, shown))
+        });
+        let mut stopped = [None, None];
+        for frame in 1..200 {
+            shuttle.carry(frame);
+            for side in 0..2 {
+                let Some((player, shown)) = &mut players[side] else { continue };
+                if let Err(why) = player.run_frame(PlayerTick::default(), shown).unwrap() {
+                    stopped[side] = Some(why.reason);
+                    // (It leaves.)
+                    players[side] = None;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(stopped, [Some(StopReason::OutOfSync); 2]);
     }
 
     /// START in a netplay fight pauses neither peer's battle, and is said

@@ -3088,9 +3088,10 @@ info   := when (u64: unix seconds), flags (a byte), the players' names by side
 flags  := bit 0: the side that recorded, bit 1: open setups; the others are 0
 match  := length (u32), the match in nettai-match's binary
 record := control (a byte), then what its bits announce, in their order:
-          bits 0 and 1: the tick's mark: 0 none, 1 a round ended, 2 the set
-          ended (a round did too; nothing comes after), 3 a check; the
-          battle's digest after the tick (u64) follows each but none;
+          bits 0 and 1: the mark: 0 none, 1 a check, 2 a round ended, the
+          set's last one too: the battle's digest after the tick (u64)
+          follows both; 3 the match ended: a record of its own after the last
+          round's end, no tick and nothing with it, and nothing comes after;
           bit 2: side 0's input (LEB128) follows, bit 3: side 1's,
           bit 4: side 0's input delay (a byte) follows, bit 5: side 1's;
           bits 6 and 7 are 0

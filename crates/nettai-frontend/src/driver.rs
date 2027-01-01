@@ -232,6 +232,9 @@ pub enum StopReason {
     /// The connection to the other player was lost for good: it dropped
     /// and didn't come back, or nothing came from them for too long.
     ConnectionLost,
+    /// The two players' games no longer play the same battle: the digests
+    /// of a tick both settled differ.
+    OutOfSync,
     /// The engine stopped, or the other side's datagrams stopped making
     /// sense: nothing the player did or can mend.
     Internal,
