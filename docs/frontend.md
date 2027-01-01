@@ -2658,7 +2658,7 @@ bring a driver of its own (`Driver`): nettai-tools' replays the original's
 recordings. A driver takes each tick's local input as a `PlayerTick` (`next`,
 `run_frame`: the buttons, a switch asked, a choice of the host's own), keeps
 the layers of the sides it plays (`layers`, `follow`, `set_layers`) and says
-each side's custom screen delay for a replay (`custom_screen_delays`): §2, "Each side's layer".
+each side's input delay for a replay (`input_delays`): §2, "Each side's layer".
 
 **The player** (`Player`) is what the host drives. It owns the session, the
 renderer, the enhanced mode's text renderer and the battle's audio:
@@ -2828,7 +2828,7 @@ writes each tick as it runs; netplay each as it settles
 same match and ticks, and differ only in who recorded.
 
 **Each side's layer, again.** A replay keeps no cursor: it keeps each side's
-custom screen delay with its words (`nettai_replay::Tick::custom_screen_delays`, written when it
+input delay with its words (`nettai_replay::Tick::input_delays`, written when it
 changes: the ticks between the tick a side's layer read and the tick its word
 landed; live play's input delay for the local player, 0 for a bot or an AI,
 and in netplay each peer's own and the other's as it told it, rollback.md
@@ -3091,7 +3091,7 @@ match  := "MTCH", length (u32), the match in nettai-match's binary
 input  := "TICK", then a record per tick to the end of the file
 record := control (a byte), then what its bits announce, in their order:
           bit 0: side 0's input (LEB128) follows, bit 1: side 1's,
-          bit 5: side 0's custom screen delay (a byte) follows, bit 6: side 1's,
+          bit 5: side 0's input delay (a byte) follows, bit 6: side 1's,
           bit 2: the battle's digest after the tick (u64) follows,
           bit 3: a round ended on the tick (a digest always comes with it),
           bit 4: the set ended on it (a round did too; nothing comes after);

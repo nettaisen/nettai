@@ -248,7 +248,7 @@ impl Driver for ReplayPlayer {
         // in its words: the layer is the view alone.
         let mut layers = self.layers.take().unwrap_or_else(|| [Layer::new(0, b), Layer::new(1, b)]);
         for (side, layer) in layers.iter_mut().enumerate() {
-            let read = self.ticks.get(self.at + t.custom_screen_delays[side] as usize).map_or_else(PlayerTick::default, |r| PlayerTick::from_word(r.inputs[side]));
+            let read = self.ticks.get(self.at + t.input_delays[side] as usize).map_or_else(PlayerTick::default, |r| PlayerTick::from_word(r.inputs[side]));
             layer.input(read, b);
         }
         self.layers = Some(layers);
@@ -710,12 +710,12 @@ pub(crate) mod tests {
             }
             assert_eq!(s.result, Some(BattleResult::Won), "{game}");
             let replay = Replay::read(&sink.bytes()).unwrap();
-            assert!(replay.ticks.iter().any(|t| t.custom_screen_delays == [3, 0]), "{game}");
+            assert!(replay.ticks.iter().any(|t| t.input_delays == [3, 0]), "{game}");
             let mut p = Session::new(Box::new(ReplayPlayer::new(&content, &replay, Some(0)).unwrap()));
             let (mut tick, mut compared) = (0, [0; 2]);
             while p.step(PlayerTick::default()) {
                 for side in 0..2 {
-                    let delay = replay.ticks[tick].custom_screen_delays[side] as usize;
+                    let delay = replay.ticks[tick].input_delays[side] as usize;
                     let read = replay.ticks.get(tick + delay).map(|t| PlayerTick::from_word(t.inputs[side]).choice);
                     if let Some(Some(CustomScreenChoice::Pick(_) | CustomScreenChoice::Press(_) | CustomScreenChoice::Release(_) | CustomScreenChoice::Ok | CustomScreenChoice::Unpick(_))) = read {
                         let shown = p.driver.layers()[side].map(|l| (l.cursor, l.pick_cursor));

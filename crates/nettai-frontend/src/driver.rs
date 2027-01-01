@@ -55,12 +55,12 @@ pub trait Driver {
     /// The battle after a tick of its inputs (`next`'s): its layers follow
     /// it. (A driver that runs the battle itself does it there.)
     fn follow(&mut self, _b: &Battle) {}
-    /// Each side's custom screen delay the last tick's input was decided with: the
+    /// Each side's input delay the last tick's input was decided with: the
     /// ticks between the tick its layer read and the tick its word reached
     /// (live play's input delay; none for a side with no delay). A replay
     /// keeps it, to run each side's layer again as it ran
-    /// (`nettai_replay::Tick::custom_screen_delays`).
-    fn custom_screen_delays(&self) -> [u8; 2] {
+    /// (`nettai_replay::Tick::input_delays`).
+    fn input_delays(&self) -> [u8; 2] {
         [0, 0]
     }
     /// Its layers as they were at a place it is put back to (a replay's
@@ -995,7 +995,7 @@ impl Driver for LivePlayer {
         }
     }
 
-    fn custom_screen_delays(&self) -> [u8; 2] {
+    fn input_delays(&self) -> [u8; 2] {
         let mut d = [0; 2];
         d[self.set.first().local_side as usize & 1] = self.delay.min(u8::MAX as u32) as u8;
         d
