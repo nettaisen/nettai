@@ -3776,8 +3776,8 @@ docs/design/app-ui.md §6, "Replays". The screen is `ui/screens/replays.slint` a
 `src/replays.rs`. The library under all of
 it is docs/frontend.md §8: the file, the viewer and its seeking, the video. A replay keeps each round's
 background by its game and its name (any game's: §1, "The battle's background"), and a viewer draws it as the
-match did, or its stage's own where the player hasn't that game's ROMs. The file is of layout 1
-(`nettai_replay::LAYOUT`); one of another layout is refused as another version's.
+match did, or its stage's own where the player hasn't that game's ROMs. The file states its format's
+version (`nettai_replay::VERSION`); one of another major or minor is refused as another version's.
 
 **Nothing of the folder is read on the window's thread** (`crate::replays::Library`). The screen has a thread of
 its own, started when it first asks something, and takes what the thread found at its next frame:

@@ -194,7 +194,7 @@ impl Session {
                 _ => (false, false),
             };
             let digest = (round_ended || r.digest_due()).then(|| self.battle.digest());
-            r.tick(&nettai_replay::Tick { inputs: step.input.map(|p| p.word()), delays: self.driver.delays(), digest, round_ended, set_ended });
+            r.tick(&nettai_replay::Tick { inputs: step.input.map(|p| p.word()), custom_screen_delays: self.driver.custom_screen_delays(), digest, round_ended, set_ended });
         }
         match after {
             None => {}

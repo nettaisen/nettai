@@ -17,7 +17,7 @@
 //! refuses another's ([`Head::require`]).
 //!
 //! ```text
-//! file   := "NTRP", layout (a byte: 2), head, info, match, input
+//! file   := "NTRP", format version (string), head, info, match, input
 //! head   := "HEAD", length (u32), engine version (string), game (string),
 //!           content version (string), the first battle's digest before any tick (u64)
 //! info   := "INFO", length (u32), when (u64: unix seconds), the side that
@@ -28,7 +28,7 @@
 //! input  := "TICK", then a record per tick to the end of the file
 //! record := control (a byte), then what its bits announce, in their order:
 //!           bit 0: side 0's input (LEB128) follows, bit 1: side 1's,
-//!           bit 5: side 0's screen delay (a byte) follows, bit 6: side 1's,
+//!           bit 5: side 0's custom screen delay (a byte) follows, bit 6: side 1's,
 //!           bit 2: the battle's digest after the tick (u64) follows,
 //!           bit 3: a round ended on the tick (a digest always comes with it),
 //!           bit 4: the set ended on it (a round did too; nothing comes after);
@@ -60,9 +60,9 @@
 //! pointer's presses and moves aren't recorded). A player's layer read the
 //! word a few ticks before it landed (their input delay: netplay's present
 //! delay and one, live play's input delay; none for a side played with no
-//! delay, a bot's, a trace's): the record keeps it as the side's screen
-//! delay ([`Tick::delays`]), written when it changes (0 before the first
-//! tick), and the layer's input before tick `u` is the word that landed on
+//! delay, a bot's, a trace's): the record keeps it as the side's custom
+//! screen delay ([`Tick::custom_screen_delays`]), written when it changes (0
+//! before the first tick), and the layer's input before tick `u` is the word that landed on
 //! tick `u + delay`. The delay is presentation alone: no part of the input
 //! the simulation takes, nor of its digest.
 //!
@@ -75,11 +75,9 @@
 //! show the setups either is told so by the info ([`Info::open_setups`]:
 //! where they weren't open).
 //!
-//! **The layout.** This is layout 2 (layout 1, nettai 0.20 and before,
-//! wrote each input as four bytes). A file of another layout is refused
-//! as one from another version of nettai ([`ReadError::OtherLayout`]): a
-//! replay plays only on the engine and content it was made with, so such a
-//! file would not play here whatever its layout.
+//! **The format's version** ([`VERSION`], this crate's own) follows the magic
+//! as a string. A file of another major or minor version is refused as one
+//! from another version of nettai ([`ReadError::OtherLayout`]).
 
 #![forbid(unsafe_code)]
 
@@ -216,18 +214,18 @@ impl Info {
 
 /// One tick: both players' input by side (each a tick word: the buttons,
 /// the switch request, the microphone's level and the custom screen's
-/// choice), each side's screen delay, and what a recording marks of it.
+/// choice), each side's custom screen delay, and what a recording marks of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tick {
     pub inputs: [u32; 2],
-    /// Each side's screen delay that tick's word was decided with: the
+    /// Each side's custom screen delay that tick's word was decided with: the
     /// ticks between the tick whose battle its player's custom screen layer
     /// read and the tick the word lands on (live play's input delay,
     /// netplay's present delay and one; 0 for a side played with none, a
     /// bot's, a trace's, lockstep). Presentation: the layer's input before
     /// tick `u` is the word that landed on tick `u + delay` (the crate's
     /// docs).
-    pub delays: [u8; 2],
+    pub custom_screen_delays: [u8; 2],
     /// The battle's digest after the tick, where it was taken.
     pub digest: Option<u64>,
     /// A round of the set ended on this tick (its digest is taken).
@@ -265,9 +263,9 @@ const INPUT_1: u8 = 1 << 1;
 const DIGEST: u8 = 1 << 2;
 const ROUND_ENDED: u8 = 1 << 3;
 const SET_ENDED: u8 = 1 << 4;
-const DELAY_0: u8 = 1 << 5;
-const DELAY_1: u8 = 1 << 6;
-const KNOWN: u8 = INPUT_0 | INPUT_1 | DIGEST | ROUND_ENDED | SET_ENDED | DELAY_0 | DELAY_1;
+const CUSTOM_SCREEN_DELAY_0: u8 = 1 << 5;
+const CUSTOM_SCREEN_DELAY_1: u8 = 1 << 6;
+const KNOWN: u8 = INPUT_0 | INPUT_1 | DIGEST | ROUND_ENDED | SET_ENDED | CUSTOM_SCREEN_DELAY_0 | CUSTOM_SCREEN_DELAY_1;
 
 // ---- Writing ------------------------------------------------------------------
 
@@ -275,10 +273,10 @@ const KNOWN: u8 = INPUT_0 | INPUT_1 | DIGEST | ROUND_ENDED | SET_ENDED | DELAY_0
 /// at once, then a record a tick, each flushed as it is written.
 pub struct Writer<W: Write> {
     out: W,
-    /// The input after the last tick written, by side, and the screen
-    /// delays.
+    /// The input after the last tick written, by side, and the custom
+    /// screen delays.
     inputs: [u32; 2],
-    delays: [u8; 2],
+    custom_screen_delays: [u8; 2],
     /// The set's end was written: nothing comes after it.
     ended: bool,
 }
@@ -308,7 +306,7 @@ impl<W: Write> Writer<W> {
         b.extend_from_slice(b"TICK");
         out.write_all(&b)?;
         out.flush()?;
-        Ok(Writer { out, inputs: [0; 2], delays: [0; 2], ended: false })
+        Ok(Writer { out, inputs: [0; 2], custom_screen_delays: [0; 2], ended: false })
     }
 
     /// The next tick, written and flushed. Refused (nothing written): a
@@ -334,9 +332,9 @@ impl<W: Write> Writer<W> {
             }
         }
         for side in 0..2 {
-            if t.delays[side] != self.delays[side] {
-                control |= [DELAY_0, DELAY_1][side];
-                rest.push(t.delays[side]);
+            if t.custom_screen_delays[side] != self.custom_screen_delays[side] {
+                control |= [CUSTOM_SCREEN_DELAY_0, CUSTOM_SCREEN_DELAY_1][side];
+                rest.push(t.custom_screen_delays[side]);
             }
         }
         if let Some(d) = t.digest {
@@ -349,7 +347,7 @@ impl<W: Write> Writer<W> {
         self.out.write_all(&record)?;
         self.out.flush()?;
         self.inputs = t.inputs;
-        self.delays = t.delays;
+        self.custom_screen_delays = t.custom_screen_delays;
         self.ended = t.set_ended;
         Ok(())
     }
@@ -514,7 +512,7 @@ impl Replay {
         Replay::read_sections(start.rest).map_err(ReadError::Damaged)
     }
 
-    /// A replay of this crate's layout from what follows the layout byte:
+    /// A replay of this crate's layout from what follows the format version:
     /// or what is wrong with it.
     fn read_sections(bytes: &[u8]) -> Result<Replay, String> {
         let mut b = Bytes { rest: bytes, what: "start" };
@@ -542,7 +540,7 @@ impl Replay {
         }
         let mut ticks = Vec::new();
         let mut inputs = [0u32; 2];
-        let mut delays = [0u8; 2];
+        let mut custom_screen_delays = [0u8; 2];
         let end = loop {
             if b.rest.is_empty() {
                 break End::Open;
@@ -553,7 +551,7 @@ impl Replay {
                 return Err(format!("tick {n}: its record's bits {control:#04x} are none a writer writes"));
             }
             let record = |b: &mut Bytes| -> Result<Option<Tick>, String> {
-                let mut t = Tick { inputs, delays, ..Tick::default() };
+                let mut t = Tick { inputs, custom_screen_delays, ..Tick::default() };
                 for side in 0..2 {
                     if control & [INPUT_0, INPUT_1][side] != 0 {
                         let Some(word) = b.input()? else { return Ok(None) };
@@ -561,9 +559,9 @@ impl Replay {
                     }
                 }
                 for side in 0..2 {
-                    if control & [DELAY_0, DELAY_1][side] != 0 {
+                    if control & [CUSTOM_SCREEN_DELAY_0, CUSTOM_SCREEN_DELAY_1][side] != 0 {
                         let Ok(d) = b.u8() else { return Ok(None) };
-                        t.delays[side] = d;
+                        t.custom_screen_delays[side] = d;
                     }
                 }
                 if control & DIGEST != 0 {
@@ -582,7 +580,7 @@ impl Replay {
             };
             let Some(t) = record(&mut b)? else { break End::Cut };
             inputs = t.inputs;
-            delays = t.delays;
+            custom_screen_delays = t.custom_screen_delays;
             ticks.push(t);
             if t.set_ended {
                 if !b.rest.is_empty() {

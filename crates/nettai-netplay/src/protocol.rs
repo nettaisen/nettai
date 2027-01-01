@@ -24,7 +24,7 @@
 //!   simulation, but what the other peer's replay needs to show the
 //!   sender's custom screen as they saw it (their screen layer read the
 //!   battle one tick more than that before their word lands: nettai-replay's
-//!   `Tick::delays`). Sent before a peer's first tick and before the first
+//!   `Tick::custom_screen_delays`). Sent before a peer's first tick and before the first
 //!   tick after it changes ([`crate::peer::Peer::set_present_delay`]). One
 //!   byte.
 //! - [`Meta`]: the sender's tick advantage (getgud's

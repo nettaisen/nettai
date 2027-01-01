@@ -12,7 +12,7 @@ fn info() -> Info {
 const OK: u32 = 25;
 
 /// A set of two rounds: input that changes now and then (a custom screen's
-/// choice now and then), side 1's screen delay changing once, a digest
+/// choice now and then), side 1's custom screen delay changing once, a digest
 /// every 60 ticks and at each round's end.
 fn ticks() -> Vec<Tick> {
     let mut out: Vec<Tick> = (0..300u32)
@@ -21,7 +21,7 @@ fn ticks() -> Vec<Tick> {
                 if i % 20 < 5 { 0x001 } else if i % 70 == 11 { OK << 14 } else { 0 },
                 if i % 33 < 3 { 0x220 } else if i % 50 == 7 { 0x1600 } else { 0x200 },
             ],
-            delays: [0, if i < 120 { 4 } else { 2 }],
+            custom_screen_delays: [0, if i < 120 { 4 } else { 2 }],
             digest: (i % 60 == 59).then_some(i as u64 * 7),
             ..Tick::default()
         })
@@ -243,21 +243,21 @@ fn a_head_reads_whatever_follows_it() {
     assert_eq!(Head::read(&bytes[..info_at - 3]), None);
 }
 
-/// A side's screen delay is written as it changes, a byte after the inputs
+/// A side's custom screen delay is written as it changes, a byte after the inputs
 /// (control bit 5 for side 0, 6 for side 1), and carried by the reader; an
 /// input is LEB128: A alone one byte, a word with a custom screen's choice
 /// (bits 14 to 19) three, any 32-bit word at most five; a word cut short is
 /// the file's cut, one past 32 bits damage.
 #[test]
-fn screen_delays_and_inputs_read_back() {
+fn custom_screen_delays_and_inputs_read_back() {
     // (A held, the highest choice's number.)
     let choice: u32 = 1 | 49 << 14;
     let ticks = [
-        Tick { inputs: [0, 0], delays: [4, 0], ..Tick::default() },
-        Tick { inputs: [choice, 0], delays: [4, 0], ..Tick::default() },
-        Tick { inputs: [choice, 1], delays: [2, 7], ..Tick::default() },
-        Tick { inputs: [u32::MAX, 1], delays: [2, 7], ..Tick::default() },
-        Tick { inputs: [0, 0], delays: [2, 7], round_ended: true, set_ended: true, digest: Some(3) },
+        Tick { inputs: [0, 0], custom_screen_delays: [4, 0], ..Tick::default() },
+        Tick { inputs: [choice, 0], custom_screen_delays: [4, 0], ..Tick::default() },
+        Tick { inputs: [choice, 1], custom_screen_delays: [2, 7], ..Tick::default() },
+        Tick { inputs: [u32::MAX, 1], custom_screen_delays: [2, 7], ..Tick::default() },
+        Tick { inputs: [0, 0], custom_screen_delays: [2, 7], round_ended: true, set_ended: true, digest: Some(3) },
     ];
     let bytes = written(&ticks);
     let start = written(&[]).len();

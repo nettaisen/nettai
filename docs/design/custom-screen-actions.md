@@ -132,7 +132,7 @@ sends `unpick`, `unchoose` and `release`.
   only what it chose, as keys' choices are. *As built (narrow words; the user: "the custom screen inputs are so
   big, do they have to be this wide?", and "microphone input can be 1 bit: max volume or silent"):* the microphone
   is bit 12 and the choice bits 13-18 (six bits hold its 50 numbers), so the word was 19 bits
-  (`PlayerTick::WORD_BITS`), and the replay writes each input as LEB128 (layout 2): a choice is three bytes there
+  (`PlayerTick::WORD_BITS`), and the replay writes each input as LEB128: a choice is three bytes there
   and on the wire. (The microphone took a second bit on 2026-12-29: the choice is bits 14-19 of 20.)
 - **The wire** (nettai-netplay `protocol.rs`): the event flags move up past the action; a tick with an action is a
   4-byte element instead of 3. Actions are a few dozen a screen, so the mean frame doesn't change. *As built (B2):*
@@ -149,24 +149,24 @@ sends `unpick`, `unchoose` and `release`.
   cursors (the viewer, the both-sides spectator view, video export), so it also records each side's local layer as a
   presentation track: the cursor, the hovered chip, an open description or list, on the ticks they change. Not in
   the digest; the viewer's seek keyframes keep the layer's state as they keep the HUD's. *As built (A):* the track
-  is each side's screen delay (`Tick::delays`, control bits 5 and 6, written when it changes), and the viewer runs
+  is each side's custom screen delay (`Tick::custom_screen_delays`, control bits 5 and 6, written when it changes), and the viewer runs
   each side's layer again from its words' buttons, the word that landed `delay` ticks on; a netplay peer learns the
   other's delay from a marker in its stream (`protocol::Element::Delay`) and records both. *As built (B2):* the
   words carry the pointer's gestures (above), and the replay's driver gives each side's layer the gesture, the
-  buttons and the switch request of the word that landed the side's screen delay later (a gesture given with the
+  buttons and the switch request of the word that landed the side's custom screen delay later (a gesture given with the
   input is the tick's, ahead of the layer's own queue): the viewer, the both-sides spectator view and video export,
   all on that driver, show a pointer player's cursor, hover, descriptions and Cross list as they were, and the
-  viewer's keyframes keep the layers as before. Netplay's screen delay is the present delay **and one**: getgud
+  viewer's keyframes keep the layers as before. Netplay's custom screen delay is the present delay **and one**: getgud
   presents a frame's battle the present delay behind the input it decides, and the layer reads the battle shown
   before the frame decides (A recorded the present delay: a replay ran a netplay player's layer a tick early). And
-  a netplay layer reads each battle once, on the frame whose word lands the screen delay past it, as a replay runs
+  a netplay layer reads each battle once, on the frame whose word lands the custom screen delay past it, as a replay runs
   it: while the presentation holds a battle (a round's first frames until the delay's words are in or the other's
   first input comes; a delay made longer) the frame's buttons pass the layer by and a gesture waits in its queue.
   (Before, it read the round's first battle the delay and two times, which also put the key repeat's beat off the
   battle's but at a delay of 4.) What a replay can't give again: the battles a peer never showed (it jumps past them
   once the other's late input comes, or when the delay is made shorter) are read in the replay with the words'
   buttons alone. *As built (choices only):* the words carry no gestures, so the replay's driver gives each side's
-  layer the whole word that landed the side's screen delay later, its choice with it, and a layer given a choice
+  layer the whole word that landed the side's custom screen delay later, its choice with it, and a layer given a choice
   (a replay's, a peer's, an AI's) puts its cursor on what it names (`Layer::cursor_to_choice`: a pick's or a
   button's slot, OK, the slot a pick taken back goes back to). Keys' screens replay as they were, tick for tick; a
   pointer player's cursor is on each place they chose as they chose it, and between choices it is the keys' alone

@@ -32,7 +32,7 @@
 //! (`protocol::Element::Delay`), and keeps both players' as they went
 //! ([`Peer::local_delay`], [`Peer::remote_delay`]): no input and no part of
 //! the simulation, but what a replay needs to show each player's custom
-//! screen as they saw it (nettai-replay's `Tick::delays`).
+//! screen as they saw it (nettai-replay's `Tick::custom_screen_delays`).
 
 use std::collections::VecDeque;
 

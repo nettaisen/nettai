@@ -215,7 +215,7 @@ struct Record {
     /// frame (a frame due one, and the round's end).
     digests: std::collections::BTreeMap<u32, u64>,
     /// The ticks settled since the player last took them, and each one's
-    /// frame in the round (its sides' screen delays are the peer's to say).
+    /// frame in the round (its sides' custom screen delays are the peer's to say).
     settled: Vec<nettai_replay::Tick>,
     frames: Vec<u32>,
 }
@@ -277,7 +277,7 @@ impl Observer<StandInBattle> for Watch {
         if let Some(r) = &mut self.record {
             let due = ended || crate::replay::digest_due(r.before + frame as u64);
             let digest = r.digests.remove(&frame).filter(|_| due);
-            r.settled.push(nettai_replay::Tick { inputs: inputs.map(|&w| w), delays: [0; 2], digest, round_ended: ended, set_ended: false });
+            r.settled.push(nettai_replay::Tick { inputs: inputs.map(|&w| w), custom_screen_delays: [0; 2], digest, round_ended: ended, set_ended: false });
             r.frames.push(frame);
         }
         if ended {
@@ -467,14 +467,14 @@ impl<C: Channel> NetPlayer<C> {
         let decided = self.over.is_none() && self.peer.wait().is_none();
         if decided {
             // The player's input through their layer, against the battle as they see it, where the word lands
-            // the screen delay past the battle shown (the present delay and one: the frame this word makes shows
+            // the custom screen delay past the battle shown (the present delay and one: the frame this word makes shows
             // the battle the present delay behind it), as a replay runs the layer again. Elsewhere (a round's
             // first frames, until the delay's words are in; the battle shown held back, waiting for the other
             // player's input; a delay made longer) the frame's buttons pass it by, and a gesture waits.
             let side = self.side as u8;
             let session = self.peer.session();
-            let screen_delay = session.present_delay() + 1;
-            let input = if session.local_frontier() == self.shown_tick + screen_delay {
+            let custom_screen_delay = session.present_delay() + 1;
+            let input = if session.local_frontier() == self.shown_tick + custom_screen_delay {
                 self.layer.get_or_insert_with(|| Layer::new(side, shown)).input(input, shown)
             } else {
                 input
@@ -508,11 +508,11 @@ impl<C: Channel> NetPlayer<C> {
             };
             let watch = self.peer.session_mut().world_mut().observer_mut();
             if let (Some(r), Some((_, recorded))) = (&mut watch.record, &mut self.recording) {
-                // (Each side's screen delay, for the replay to run its layer again, of the peer's present delay
+                // (Each side's custom screen delay, for the replay to run its layer again, of the peer's present delay
                 // and the other's as told: one more, as the layer's input reads it.)
                 for (t, (local, remote)) in r.settled.iter_mut().zip(delays) {
-                    t.delays[mine] = local.saturating_add(1);
-                    t.delays[theirs] = remote.saturating_add(1);
+                    t.custom_screen_delays[mine] = local.saturating_add(1);
+                    t.custom_screen_delays[theirs] = remote.saturating_add(1);
                 }
                 r.frames.clear();
                 recorded.append(&mut r.settled);
@@ -868,7 +868,7 @@ mod tests {
         let (mut tick, mut compared) = (0, 0);
         while p.step(PlayerTick::default()) {
             let r = &p.battle.round;
-            let delay = theirs.ticks[tick].delays[0] as usize;
+            let delay = theirs.ticks[tick].custom_screen_delays[0] as usize;
             let read = theirs.ticks.get(tick + delay).and_then(|t| PlayerTick::from_word(t.inputs[0]).choice);
             let names_a_place =
                 matches!(read, Some(CustomScreenChoice::Pick(_) | CustomScreenChoice::Press(_) | CustomScreenChoice::Release(_) | CustomScreenChoice::Ok | CustomScreenChoice::Unpick(_)));
