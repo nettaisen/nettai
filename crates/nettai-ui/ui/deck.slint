@@ -1547,6 +1547,24 @@ component Plate inherits Rectangle {
     }
 }
 
+// The icon of the trap set, on a plate: edged as the plate and its HP bar are, for the face goes on under it.
+component TrapIcon inherits Rectangle {
+    in property <image> source;
+    Rectangle {
+        x: -1.5px;
+        y: -1.5px;
+        width: parent.width + 3px;
+        height: parent.height + 3px;
+        background: Plates.ink;
+    }
+
+    ChipIcon {
+        width: 100%;
+        height: 100%;
+        source: root.source;
+    }
+}
+
 // A band at a plate's foot, both its ends leaning as the plate's cut corner does, `part` of it from its own side's end.
 component FootBand inherits Path {
     in property <bool> theirs;
@@ -1760,7 +1778,7 @@ component Status inherits Rectangle {
                 border-color: parent.side;
             }
 
-            ChipIcon {
+            TrapIcon {
                 width: 100%;
                 height: 100%;
                 source: root.item.element;
@@ -2432,7 +2450,7 @@ export component SwitchPiece inherits Rectangle {
             size: hp.size;
         }
 
-        ChipIcon {
+        TrapIcon {
             property <length> in: root.pad + max(most.preferred-width, hp.width) + (root.low ? 5px : 8px);
             x: root.theirs ? self.in : parent.width - self.in - self.width;
             y: (root.upper - self.height) / 2 + 1px;
