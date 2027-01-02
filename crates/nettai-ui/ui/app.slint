@@ -17,6 +17,7 @@ import { Halves, HalfLine } from "halves.slint";
 export { HalfLine }
 import { BattleScreen } from "screens/battle.slint";
 import { DeckView } from "deck.slint";
+import { ChipIcon } from "@tayne-battlenetwork/parts.slint";
 import { PlayPart, PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, MatchOutcome, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
 import { PracticeMenu, PracticeGettingReady, PracticeView } from "screens/practice.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
@@ -234,12 +235,11 @@ export component AppWindow inherits Window {
         height: 20px;
         visible: fly.v > 0;
         opacity: min(1, fly.v * 3);
-        Image {
-            x: 0;
-            width: 16px;
-            height: 16px;
+        ChipIcon {
+            x: 1px;
+            width: 14px;
+            height: 14px;
             source: Fx.fly-image;
-            image-rendering: pixelated;
         }
 
         tag := Text {

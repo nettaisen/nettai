@@ -9,7 +9,7 @@
 import { Theme, I18n, Audit } from "theme.slint";
 import { Control } from "nav.slint";
 import { Label, PanelBack, ProblemMark, RowTouch, Scrollbar } from "widgets.slint";
-import { ChipCell, ChipTone, ChipKind, ChipMark, ChipRow, Face, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
+import { ChipCell, ChipIcon, ChipTone, ChipKind, ChipMark, ChipRow, Face, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
 import { Board, BoardCell } from "@tayne-battlenetwork/navicust.slint";
 
 // (Shared with Tango: docs/app.md §2.)
@@ -555,13 +555,12 @@ component ChipLine inherits Rectangle {
         }
     }
 
-    Image {
-        x: root.art-width + 4px;
-        y: (parent.height - 16px) / 2;
-        width: 16px;
-        height: 16px;
+    ChipIcon {
+        x: root.art-width + 5px;
+        y: (parent.height - 14px) / 2;
+        width: 14px;
+        height: 14px;
         source: root.chip.icon;
-        image-rendering: pixelated;
         visible: !root.narrow;
     }
 

@@ -11,7 +11,7 @@ import { KeyCap } from "@tayne/controls.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cursor } from "@tayne/cursor.slint";
 import { Cut } from "@tayne/shapes.slint";
-import { Face } from "@tayne-battlenetwork/parts.slint";
+import { ChipIcon, Face } from "@tayne-battlenetwork/parts.slint";
 import { CrossKey } from "cross.slint";
 
 export enum DeckKind {
@@ -582,19 +582,13 @@ component Card inherits Rectangle {
         hover: root.item.moves.hover;
     }
 
-    Image {
+    ChipIcon {
         x: 3px;
         y: 3px;
         width: root.icon;
         height: root.icon;
         visible: !root.blank && root.item.picked == 0;
-        // (Its tile, without the line round it.)
         source: root.item.icon;
-        source-clip-x: 1;
-        source-clip-y: 1;
-        source-clip-width: 14;
-        source-clip-height: 14;
-        image-rendering: pixelated;
     }
 
     Image {
@@ -1313,17 +1307,12 @@ component Main inherits Rectangle {
         y: 3px;
         width: parent.width - 6px;
         height: parent.height - 6px;
-        Image {
+        ChipIcon {
             x: 0;
             y: 0;
             width: 21px;
             height: 21px;
             source: root.item.icon;
-            source-clip-x: 1;
-            source-clip-y: 1;
-            source-clip-width: 14;
-            source-clip-height: 14;
-            image-rendering: pixelated;
         }
 
         Line {
@@ -1753,7 +1742,7 @@ component Status inherits Rectangle {
             property <length> room: max(most.preferred-width, hp.width);
             x: root.mine ? parent.width - root.pad - self.room - self.gap - self.width : root.pad + self.room + self.gap;
             y: (root.upper - self.height) / 2 + 1px;
-            width: root.small ? 16px : 24px;
+            width: root.small ? 14px : 21px;
             height: self.width;
             visible: root.item.on && !root.down;
             // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
@@ -1771,11 +1760,10 @@ component Status inherits Rectangle {
                 border-color: parent.side;
             }
 
-            Image {
+            ChipIcon {
                 width: 100%;
                 height: 100%;
                 source: root.item.element;
-                image-rendering: ImageRendering.pixelated;
             }
 
             // (White, then its side's color, off it.)
@@ -2444,14 +2432,13 @@ export component SwitchPiece inherits Rectangle {
             size: hp.size;
         }
 
-        Image {
+        ChipIcon {
             property <length> in: root.pad + max(most.preferred-width, hp.width) + (root.low ? 5px : 8px);
             x: root.theirs ? self.in : parent.width - self.in - self.width;
             y: (root.upper - self.height) / 2 + 1px;
-            width: root.low ? 16px : 24px;
+            width: root.low ? 14px : 21px;
             height: self.width;
             source: root.item.element;
-            image-rendering: ImageRendering.pixelated;
             opacity: root.plated * root.plated;
         }
     }
