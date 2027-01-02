@@ -1550,15 +1550,15 @@ component Plate inherits Rectangle {
 // The icon of the trap set, on a plate: edged as the plate and its HP bar are, for the face goes on under it.
 component TrapIcon inherits Rectangle {
     in property <image> source;
+    // How large it is, in the middle of its room (`ChipIcon`).
+    out property <length> shown: icon.shown;
     Rectangle {
-        x: -1.5px;
-        y: -1.5px;
-        width: parent.width + 3px;
-        height: parent.height + 3px;
+        width: root.shown + 3px;
+        height: self.width;
         background: Plates.ink;
     }
 
-    ChipIcon {
+    icon := ChipIcon {
         width: 100%;
         height: 100%;
         source: root.source;
@@ -1762,17 +1762,15 @@ component Status inherits Rectangle {
             property <float> comes: root.item.moves.lit;
             Rectangle {
                 property <length> out: 24px * (1 - mark.comes * mark.comes);
-                x: -self.out;
-                y: -self.out;
-                width: parent.width + 2 * self.out;
-                height: parent.height + 2 * self.out;
+                width: trap.shown + 2 * self.out;
+                height: self.width;
                 visible: mark.comes > 0;
                 opacity: mark.comes;
                 border-width: 3px;
                 border-color: parent.side;
             }
 
-            TrapIcon {
+            trap := TrapIcon {
                 width: 100%;
                 height: 100%;
                 source: root.item.element;
@@ -1780,6 +1778,8 @@ component Status inherits Rectangle {
 
             // (White, then its side's color, off it.)
             Rectangle {
+                width: trap.shown;
+                height: self.width;
                 visible: mark.comes > 0;
                 background: parent.side.mix(white, 1 - max(0, mark.comes * 2 - 1));
                 opacity: min(1, mark.comes * 1.15);
