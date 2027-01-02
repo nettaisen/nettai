@@ -726,7 +726,11 @@ impl AiController {
         };
 
         if self.open_custom && sim::may_open(b) {
-            let at = *r.opener_at.get_or_insert_with(|| ft + crate::search::opener_wait(self.rng.next_u64()));
+            let rem = b.hands[side as usize].remaining();
+            if rem == 0 && r.opener_at.is_some_and(|at| at > ft + 40) {
+                r.opener_at = None;
+            }
+            let at = *r.opener_at.get_or_insert_with(|| ft + crate::search::opener_wait_for(self.rng.next_u64(), rem));
             if sim::presses_l(ft, at) {
                 out.insert(Keys::L);
             }

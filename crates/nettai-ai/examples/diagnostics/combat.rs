@@ -1,10 +1,19 @@
-//! Standalone report-only EXE6 HP-trade and 30-HP survival diagnostic (never used for training or promotion).
-//!
-//! Controlled paired test (mirrors `v035_work/exchange`): both players have full B charge, Seat 0 is in
-//! SlashCross at front-middle `(4,2)` with an extra column, and Seat 1 releases its full charge at tick
-//! `0`, `4`, or `8`. Filters to paired starts where immediate fire wins the net HP trade over dodging at
-//! normal HP (`hit - cost > other - safe`, `cost > safe`, `hit > other`) AND immediate fire is lethal at
-//! 30 HP while a survivable dodge exists (`cost >= 30 && safe < 30`).
+//! Combat & Positioning diagnostics (EXE6, exact 8-tick controller):
+//!   1. SlashCross extra-column middle-row positioning & moving hits
+//!   2. 30-HP trade safety & favorable HP trades
+//!   3. Free utility buff casting (BusterUp *)
+
+use nettai_ai::net::Network;
+use std::sync::Arc;
+
+mod trade {
+// Standalone report-only EXE6 HP-trade and 30-HP survival diagnostic (never used for training or promotion).
+//
+// Controlled paired test (mirrors `v035_work/exchange`): both players have full B charge, Seat 0 is in
+// SlashCross at front-middle `(4,2)` with an extra column, and Seat 1 releases its full charge at tick
+// `0`, `4`, or `8`. Filters to paired starts where immediate fire wins the net HP trade over dodging at
+// normal HP (`hit - cost > other - safe`, `cost > safe`, `hit > other`) AND immediate fire is lethal at
+// 30 HP while a survivable dodge exists (`cost >= 30 && safe < 30`).
 
 use nettai_ai::net::Network;
 use nettai_ai::search::SearchConfig;
@@ -186,11 +195,9 @@ fn eval_one(
     (instant_fire, died, moved_before_fire && opp_loss >= 60 && !died, opp_loss - own_loss)
 }
 
-fn main() {
-    let path = std::env::var("NETTAI_AI_WEIGHTS").expect("set NETTAI_AI_WEIGHTS");
-    let label = std::env::var("DIAG_LABEL").unwrap_or_else(|_| path.clone());
+pub fn run(path: &str, net: Arc<Network>) {
+    let label = std::env::var("DIAG_LABEL").unwrap_or_else(|_| path.to_string());
     let n_deals: usize = std::env::var("DIAG_DEALS").ok().and_then(|s| s.parse().ok()).unwrap_or(500);
-    let net = Arc::new(Network::from_safetensors(&std::fs::read(&path).unwrap()).unwrap());
     let knobs = SearchConfig::from_network(&net, "hard").unwrap();
     let content = nettai_match::testing::exe6_content();
     let names = Arc::new(Names::of(&content));
@@ -368,4 +375,10 @@ fn main() {
         st.low_survived_hit, st.pairs, 100.0 * st.low_survived_hit as f64 / n,
         st.low_net_sum as f64 / n,
     );
+}
+}
+
+pub fn run(path: &str, net: Arc<Network>) {
+    super::baiting::run_combat(path, Arc::clone(&net));
+    trade::run(path, net);
 }

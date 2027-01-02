@@ -100,6 +100,17 @@ pub fn opener_wait(draw: u64) -> u32 {
     (600.0 * u * u) as u32
 }
 
+/// Hand-aware Custom Screen opener delay: reload quickly (`0..36` ticks) when hand is empty,
+/// and hold off (`300..540` ticks) while unspent chips remain so the AI casts them instead of discarding.
+pub fn opener_wait_for(draw: u64, hand_rem: u8) -> u32 {
+    let u = (draw >> 11) as f64 / (1u64 << 53) as f64;
+    if hand_rem == 0 {
+        (36.0 * u * u) as u32
+    } else {
+        300 + (240.0 * u) as u32
+    }
+}
+
 fn fast_action_plan_for(b: &Battle, side: u8, action: u8, last_input: Keys, k: u32) -> (Keys, u32, Keys) {
     let (can_b_charge, buster_held) = sim::navi_ref(b, side)
         .and_then(|r| b.objects.get(r).actor)

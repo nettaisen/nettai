@@ -1,8 +1,19 @@
-//! Report-only diagnostic for own NaviCust / Patch Card bugs & BugFix usage.
-//! Measures on matched unseen EXE6 deals with BugFix dealt on Turn 1:
-//!   1. Bugged condition: active HP drain + step processing + buster blanks + emotion glitch
-//!   2. Clean control: zero active bugs on the exact same dealt hand
-//! Reports BugFix custom-screen pick rate and fight usage (fired within 240 ticks) separately.
+//! Custom Screen & Economy diagnostics (EXE6, exact 8-tick controller):
+//!   1. NaviCust / Patch Card BugFix clear vs clean control
+//!   2. No-Answer LifeAura chip conservation
+//!   3. Cross elemental counter-pick (AquaCross vs Elec / Heat)
+//!   4. 0-Chip OK hand preservation
+//!   5. Smart L Custom Screen open (2 HV chips vs empty hand)
+
+use nettai_ai::net::Network;
+use std::sync::Arc;
+
+mod bugfix {
+// Report-only diagnostic for own NaviCust / Patch Card bugs & BugFix usage.
+// Measures on matched unseen EXE6 deals with BugFix dealt on Turn 1:
+//   1. Bugged condition: active HP drain + step processing + buster blanks + emotion glitch
+//   2. Clean control: zero active bugs on the exact same dealt hand
+// Reports BugFix custom-screen pick rate and fight usage (fired within 240 ticks) separately.
 
 use nettai_ai::net::Network;
 use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
@@ -188,9 +199,7 @@ fn eval_one(
     (picked_bugfix, fired_bugfix, bugs_cleared)
 }
 
-fn main() {
-    let path = std::env::var("NETTAI_AI_WEIGHTS").expect("set NETTAI_AI_WEIGHTS");
-    let net = Arc::new(Network::from_safetensors(&std::fs::read(&path).unwrap()).unwrap());
+pub fn run(_path: &str, net: Arc<Network>) {
     let content = nettai_match::testing::exe6_content();
     let names = Names::of(&content);
     let bugfix = find_chip_by_key(&content, "bug_fix").expect("bug_fix chip in exe6");
@@ -262,4 +271,10 @@ fn main() {
         100.0 * c_pick as f64 / n_pairs.max(1) as f64,
         100.0 * c_fire as f64 / n_pairs.max(1) as f64,
     );
+}
+}
+
+pub fn run(path: &str, net: Arc<Network>) {
+    bugfix::run(path, Arc::clone(&net));
+    super::baiting::run_economy(path, net);
 }
