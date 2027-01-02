@@ -151,7 +151,7 @@ export struct DeckItem {
     // The next chip's: an emotion doubles it, and the color of that.
     moody: bool,
     mood-line: color,
-    // The player's plate's: its face is black, as a bugged navi's emotion window flickers.
+    // The player's plate's: it is black with no face, as a bugged navi's emotion window flickers.
     black: bool,
     // The key and the controller's button that do it, where the player has them.
     key: string,
@@ -1716,14 +1716,8 @@ component Status inherits Rectangle {
             height: parent.height - 2px;
             source: root.item.picture;
             image-fit: fill;
-        }
-
-        if root.item.black: Rectangle {
-            x: root.mine ? 1px : parent.width - 1px - self.width;
-            y: 1px;
-            width: root.face-width * 1.2;
-            height: parent.height - 2px;
-            background: root.mine ? @linear-gradient(90deg, black 0%, black 80%, transparent 100%) : @linear-gradient(270deg, black 0%, black 80%, transparent 100%);
+            // (As the window flickers, the face goes, and its color beside it: the plate is black all over.)
+            visible: !root.item.black;
         }
 
         hp := Count {
