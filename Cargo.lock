@@ -6848,7 +6848,7 @@ dependencies = [
 [[package]]
 name = "tayne"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#d584bab58f6b74156f7314600f7c0353b196542d"
+source = "git+https://github.com/tangobattle/tayne#45892e2eff718abed58c8efa21ebb0ee168af626"
 dependencies = [
  "anypad",
  "arboard",
@@ -6877,7 +6877,7 @@ dependencies = [
 [[package]]
 name = "tayne-battlenetwork"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#d584bab58f6b74156f7314600f7c0353b196542d"
+source = "git+https://github.com/tangobattle/tayne#45892e2eff718abed58c8efa21ebb0ee168af626"
 dependencies = [
  "tayne",
 ]
@@ -6885,7 +6885,7 @@ dependencies = [
 [[package]]
 name = "tayne-build"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#d584bab58f6b74156f7314600f7c0353b196542d"
+source = "git+https://github.com/tangobattle/tayne#45892e2eff718abed58c8efa21ebb0ee168af626"
 dependencies = [
  "serde_json",
 ]

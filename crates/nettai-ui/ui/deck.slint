@@ -1550,6 +1550,10 @@ component Plate inherits Rectangle {
 // The icon of the trap set, on a plate: edged as the plate and its HP bar are, for the face goes on under it.
 component TrapIcon inherits Rectangle {
     in property <image> source;
+    in property <bool> small;
+    // (A whole number of screen pixels to each of the icon's at 1x and at 2x, so that it is as large on both.)
+    width: root.small ? 14px : 28px;
+    height: self.width;
     // How large it is, in the middle of its room (`ChipIcon`).
     out property <length> shown: icon.shown;
     Rectangle {
@@ -1754,8 +1758,8 @@ component Status inherits Rectangle {
             property <length> room: max(most.preferred-width, hp.width);
             x: root.mine ? parent.width - root.pad - self.room - self.gap - self.width : root.pad + self.room + self.gap;
             y: (root.upper - self.height) / 2 + 1px;
-            width: root.small ? 14px : 21px;
-            height: self.width;
+            width: trap.width;
+            height: trap.height;
             visible: root.item.on && !root.down;
             // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
             property <color> side: root.mine ? BandColors.lit(BandTone.mine) : BandColors.lit(BandTone.theirs);
@@ -1771,8 +1775,7 @@ component Status inherits Rectangle {
             }
 
             trap := TrapIcon {
-                width: 100%;
-                height: 100%;
+                small: root.small;
                 source: root.item.element;
             }
 
@@ -2448,8 +2451,7 @@ export component SwitchPiece inherits Rectangle {
             property <length> in: root.pad + max(most.preferred-width, hp.width) + (root.low ? 5px : 8px);
             x: root.theirs ? self.in : parent.width - self.in - self.width;
             y: (root.upper - self.height) / 2 + 1px;
-            width: root.low ? 14px : 21px;
-            height: self.width;
+            small: root.low;
             source: root.item.element;
             opacity: root.plated * root.plated;
         }
