@@ -567,8 +567,10 @@ component Card inherits Rectangle {
     property <float> whole: clamp((self.width - 60px) / 16px, 0, 1);
     property <float> wide: root.item.class == DeckClass.advance ? clamp((self.width - 100px) / 70px, 0, 1) : 0;
     property <length> foot: self.height < 90px ? 15px : 15px + 3px * root.whole;
-    property <length> icon: root.narrow ? 16px : 14px + 7px * root.whole;
-    property <length> head: 3px + root.icon + 3px;
+    // (The line its icon and its name are on, and its number once it is picked, which is as large as the line is high. The
+    // icon, in that one's place, is 14px on every card: `ChipIcon`.)
+    property <length> line: root.narrow ? 16px : 14px + 7px * root.whole;
+    property <length> head: 3px + root.line + 3px;
     // (The art is as wide as the card, up to the line round it, or as tall as the lines leave it; in the middle of what they leave.)
     property <length> most: self.height - root.head - root.foot - (root.narrow ? 14px : 3px);
     // (A Program Advance's is made for the room there is.)
@@ -583,10 +585,10 @@ component Card inherits Rectangle {
     }
 
     ChipIcon {
-        x: 3px;
-        y: 3px;
-        width: root.icon;
-        height: root.icon;
+        x: 3px + floor((root.line - 14px) / 2px) * 1px;
+        y: self.x;
+        width: 14px;
+        height: 14px;
         visible: !root.blank && root.item.picked == 0;
         source: root.item.icon;
     }
@@ -621,10 +623,10 @@ component Card inherits Rectangle {
     }
 
     Line {
-        x: root.narrow ? 1px : 3px + root.icon + 3px;
+        x: root.narrow ? 1px : 3px + root.line + 3px;
         y: root.narrow ? parent.height - root.foot - 15px : 3px;
         width: parent.width - self.x - (root.narrow ? 1px : 3px);
-        height: root.narrow ? 13px : root.icon;
+        height: root.narrow ? 13px : root.line;
         text: root.item.text;
         color: root.chosen ? Theme.action-ink : root.item.class == DeckClass.standard ? Theme.text : root.class;
         size: 11px + 1px * root.whole + 5px * root.wide;
@@ -632,9 +634,9 @@ component Card inherits Rectangle {
     }
 
     code := Text {
-        x: root.narrow ? 3px + root.icon + 3px : 5px;
+        x: root.narrow ? 3px + root.line + 3px : 5px;
         y: (root.narrow ? 3px : parent.height - root.foot - 2px) + Theme.code-drop(root.item.code) * self.font-size;
-        height: root.narrow ? root.icon : root.foot;
+        height: root.narrow ? root.line : root.foot;
         text: root.item.code;
         color: root.chosen ? Theme.action-ink : Theme.code;
         font-family: Theme.latin;
@@ -713,15 +715,15 @@ component Card inherits Rectangle {
     Rectangle {
         x: 3px;
         y: 3px;
-        width: root.icon;
-        height: root.icon;
+        width: root.line;
+        height: root.line;
         visible: root.item.picked > 0;
         background: Theme.action-ink;
         Text {
             text: root.item.picked;
             color: Theme.action;
             font-family: Theme.latin;
-            font-size: root.icon < 20px ? 12px : 16px;
+            font-size: root.line < 20px ? 12px : 16px;
             font-weight: 700;
         }
     }
@@ -1308,17 +1310,17 @@ component Main inherits Rectangle {
         width: parent.width - 6px;
         height: parent.height - 6px;
         ChipIcon {
-            x: 0;
-            y: 0;
-            width: 21px;
-            height: 21px;
+            x: 2px;
+            y: 3px;
+            width: 14px;
+            height: 14px;
             source: root.item.icon;
         }
 
         Line {
-            x: 24px;
+            x: 20px;
             y: 0;
-            width: parent.width - 27px - root.key-room;
+            width: parent.width - self.x - 3px - root.key-room;
             height: 21px;
             text: root.item.text;
             color: root.lit || root.item.class == DeckClass.standard ? root.ink : DeckTone.of(root.item.class);
